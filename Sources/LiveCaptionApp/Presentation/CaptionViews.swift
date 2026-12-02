@@ -64,7 +64,7 @@ private struct CaptionWindowStatus: View {
     var body: some View {
         let satStatus = session.config.captionReflow.enabled ? "SaT 开启" : "SaT 关闭"
         HStack(spacing: 5) {
-            Text("\(satStatus) · \(recordingStatus) · \(session.recordingMode.title) ·")
+            Text("\(satStatus) · \(recordingStatus) · \(session.recordingMode.title) · \(session.sourceSummary) ·")
             SessionDuration(session: session)
                 .fixedSize()
         }

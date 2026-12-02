@@ -57,8 +57,10 @@ extension AppSession {
     var canToggleRecording: Bool { (running && reconnecting) || (!busy && !configurationLoading && (running || (configurationReady && configurationProblem == nil))) }
     var primaryActionTitle: String { running && reconnecting ? "结束记录" : (busy ? (running ? "处理中…" : "正在准备…") : (running ? "结束记录" : "开始记录")) }
     var sourceSummary: String {
-        if config.systemAudioEnabled && config.microphoneEnabled { return "电脑声音＋麦克风" }
-        if config.systemAudioEnabled { return config.applicationBundleID.isEmpty ? "电脑播放声音" : "指定应用声音" }
+        if config.systemAudioEnabled {
+            if !config.applicationBundleID.isEmpty { return config.microphoneEnabled ? "指定应用声音＋麦克风" : "指定应用声音" }
+            return config.microphoneEnabled ? "电脑声音＋麦克风" : "电脑播放声音"
+        }
         return config.microphoneEnabled ? "麦克风" : "未选择音源"
     }
     var connectionSummary: String {

@@ -110,13 +110,18 @@ import LiveCaptionCore
         }
         try? await Task.sleep(for: .seconds(1))
         let laterStatus = await capture("status-recording-later")
-        checks["caption_status_shows_sat_recording_mode"] = ["开启", "记录中", "书面同译"].allSatisfy { activeStatus.contains($0) }
+        checks["caption_status_shows_sat_recording_mode_and_scope"] = ["开启", "记录中", "书面同译", "电脑播放声音"].allSatisfy { activeStatus.contains($0) }
         checks["caption_status_elapsed_advances_while_recording"] = duration(in: activeStatus) != nil && duration(in: laterStatus) != nil && duration(in: activeStatus) != duration(in: laterStatus)
 
         session.running = false
         session.sessionEndedAt = session.sessionStartedAt?.addingTimeInterval(240)
         session.status = "已停止"
+        session.config.applicationBundleID = "local.livecaption.fixture"
+        session.config.microphoneEnabled = true
         let stoppedStatus = await capture("status-stopped")
+        checks["caption_status_shows_application_and_microphone"] = stoppedStatus.contains("指定应用声音") && stoppedStatus.contains("麦克风")
+        session.config.applicationBundleID = ""
+        session.config.microphoneEnabled = false
         checks["caption_status_keeps_elapsed_after_stop"] = stoppedStatus.contains("已停止") && duration(in: stoppedStatus) == "00:04:00"
         let startedAt = session.sessionStartedAt
         session.sessionStartedAt = nil
