@@ -23,7 +23,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.1.28</string>
 	<key>CFBundleVersion</key>
-	<string>35</string>
+	<string>36</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/baobao700508/Caption-and-translation/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
