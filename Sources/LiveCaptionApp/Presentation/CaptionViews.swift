@@ -50,6 +50,31 @@ private struct FloatingIconButton: View {
             .help(title).accessibilityLabel(title)
     }
 }
+private struct CaptionWindowStatus: View {
+    @ObservedObject var session: AppSession
+
+    private var recordingStatus: String {
+        if session.configurationLoading && !session.running { return "正在读取配置" }
+        switch session.status {
+        case "转写中", "翻译中": return "记录中"
+        default: return session.status
+        }
+    }
+
+    var body: some View {
+        let satStatus = session.config.captionReflow.enabled ? "SaT 开启" : "SaT 关闭"
+        HStack(spacing: 5) {
+            Text("\(satStatus) · \(recordingStatus) · \(session.recordingMode.title) ·")
+            SessionDuration(session: session)
+                .fixedSize()
+        }
+        .font(.caption)
+        .foregroundStyle(.white.opacity(0.82))
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("caption-window-status")
+    }
+}
 struct CaptionView: View {
     @ObservedObject var session: AppSession
     @State private var hovering = false
@@ -58,7 +83,11 @@ struct CaptionView: View {
     private var controlsVisible:Bool { hovering || session.sessionStartedAt == nil }
     private var statusColor:Color { session.errorMessage != nil ? .orange : (session.running ? .teal : .gray) }
     var body: some View {
-        Group {
+        VStack(alignment: .trailing, spacing: 0) {
+            CaptionWindowStatus(session: session)
+                .padding(.top, 7)
+                .padding(.trailing, 10)
+                .padding(.bottom, 3)
             if session.sessionStartedAt == nil {
                 VStack(alignment:.leading,spacing:10) {
                     Text(session.configurationLoading ? "正在准备 LiveCaption" : "准备好开始记录").font(.title3.weight(.semibold))
@@ -67,7 +96,7 @@ struct CaptionView: View {
                     if let problem = session.configurationProblem { Text(problem).font(.caption).foregroundStyle(.orange).lineLimit(2) }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).padding(18)
             } else {
-                CaptionTranscriptView(session:session)
+                CaptionTranscriptView(session:session).clipped()
             }
         }.padding(.trailing,34)
             .frame(maxWidth:.infinity,maxHeight:.infinity)

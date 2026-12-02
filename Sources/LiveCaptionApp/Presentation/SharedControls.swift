@@ -17,7 +17,9 @@ struct SessionDuration: View {
     var body: some View {
         TimelineView(.periodic(from:.now,by:1)) { context in
             let seconds = max(0,Int((session.running ? context.date : (session.sessionEndedAt ?? context.date)).timeIntervalSince(session.sessionStartedAt ?? context.date)))
-            Text(String(format:"%02d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60)).monospacedDigit().font(.caption).foregroundStyle(.secondary).accessibilityLabel("本次记录时长")
+            let duration = String(format:"%02d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60)
+            Text(duration).monospacedDigit().font(.caption).foregroundStyle(.secondary)
+                .accessibilityLabel(Text("本次记录时长 \(duration)"))
         }
     }
 }

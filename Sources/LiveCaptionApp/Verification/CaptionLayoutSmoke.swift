@@ -101,6 +101,31 @@ import LiveCaptionCore
         window.setContentSize(NSSize(width:560,height:140))
         let compact=await capture("small-window")
         checks["small_window_keeps_full_scrollable_text"] = !compact.contains("展开本段") && session.captionParagraphs.last?.source == longSource && session.captionParagraphs.last?.translation == longTranslation
+        session.config.captionReflow.enabled = true
+        session.status = "翻译中"
+        session.running = true
+        let activeStatus = await capture("status-recording")
+        func duration(in text: String) -> String? {
+            text.range(of: #"[0-9]{2}:[0-9]{2}:[0-9]{2}"#, options: .regularExpression).map { String(text[$0]) }
+        }
+        try? await Task.sleep(for: .seconds(1))
+        let laterStatus = await capture("status-recording-later")
+        checks["caption_status_shows_sat_recording_mode"] = ["开启", "记录中", "书面同译"].allSatisfy { activeStatus.contains($0) }
+        checks["caption_status_elapsed_advances_while_recording"] = duration(in: activeStatus) != nil && duration(in: laterStatus) != nil && duration(in: activeStatus) != duration(in: laterStatus)
+
+        session.running = false
+        session.sessionEndedAt = session.sessionStartedAt?.addingTimeInterval(240)
+        session.status = "已停止"
+        let stoppedStatus = await capture("status-stopped")
+        checks["caption_status_keeps_elapsed_after_stop"] = stoppedStatus.contains("已停止") && duration(in: stoppedStatus) == "00:04:00"
+        let startedAt = session.sessionStartedAt
+        session.sessionStartedAt = nil
+        session.config.captionReflow.enabled = false
+        session.status = "未开始"
+        let idleStatus = await capture("status-idle")
+        checks["caption_status_visible_before_start"] = idleStatus.contains("未开始") && idleStatus.contains("关闭") && duration(in: idleStatus) == "00:00:00"
+        session.sessionStartedAt = startedAt
+        session.status = "已停止"
         let args=CommandLine.arguments
         if let i=args.firstIndex(of:"--caption-event-log"),args.count>i+1 {
             do {
