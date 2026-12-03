@@ -17,10 +17,10 @@ macOS 原生实时字幕、原文转写与同声传译工具。以电脑播放�
 使用构建好的 `LiveCaption.app` 不需要安装 Python、Homebrew、Xcode 或命令行工具。最低系统为 macOS 14.2；目前实机验收为 Apple Silicon。当前发布包使用本机 ad-hoc 签名，外部分发的 Developer ID 签名和公证尚未完成，不能将本机启动验收当作全新 Mac 的 Gatekeeper 验收。
 
 1. 从上方 GitHub Release 下载 ZIP，双击解压，将 `LiveCaption.app` 复制到“应用程序”后打开。首次打开不会自动录音。
-2. 没有配置时，在设置中点“创建本机配置”；已有配置可点“选择已有配置”。新建配置默认选择无需密钥的 Whisper 本地原文转写，不覆盖已有文件。
+2. 首次打开会自动生成本机设置并打开设置窗口：默认选择无需密钥的 Whisper 本地原文转写。从旧版本升级时，原来的选择会自动合并进新的设置文件，不需要重新配置。
 3. 在设置 → **本地模型**，按需点“下载并准备”：Whisper 用于本地原文转写，SaT 用于字幕段落整理。只使用云端服务且关闭整理时，两者均无需下载。
 4. 等待显示实际运行验证通过。下载、依赖安装、文件校验和模型验证分阶段显示；下载模型文件时显示进度。可取消、重试及打开安装日志。SaT 首次准备会一起下载独立 Python 和所需依赖，不修改系统 Python；Whisper 不需要 Python。
-5. 在“模式与音源”选择记录方式。翻译或 Google 在线转写需要填写对应地区的服务凭据并点击“保存服务凭据”；密钥加密保存在本机 `~/Library/Application Support/LiveCaption/credentials.sealed`，不写入配置文件，也不使用 macOS 钥匙串。原文转写选择 Whisper 时不需要云端密钥。
+5. 在“模式与音源”选择记录方式。翻译或 Google 在线转写需要在“服务账号”填写对应地区的凭据，输入后自动加密保存在本机 `~/Library/Application Support/LiveCaption/credentials.sealed`，不写入设置文件，也不使用 macOS 钥匙串。还缺什么时，侧栏对应页面会出现橙色提示点，底部状态栏和“模式与音源”顶部都有直达按钮。原文转写选择 Whisper 时不需要云端密钥。
 6. 选择音源后开始记录。按 macOS 提示授权系统音频录制；加入麦克风时另需麦克风权限。需要整理时，在“字幕与外观”开启“后台整理字幕”。下载完成本身不会自动开启整理或录音。
 
 下载需要访问 GitHub、PyPI 与 Hugging Face。网络错误不会被标记成安装成功；重试会复用已经校验的模型文件。未完成的 SaT 模型不能成为可用模型；Whisper 需要下载、分词器准备及本机识别验证完成，才允许连接本地识别器。旧版 Whisper 缓存可通过下载按钮复用并补齐验证，无需手工删除或重新下载完整模型。
@@ -71,9 +71,9 @@ bash scripts/setup-sat.sh sat-3l
 swift run --scratch-path .build-selected-toolchain LiveCaptionModelSetup whisper
 ```
 
-开发者使用自备 SaT 环境时，可以在“字幕与外观 → 开发者：自定义 Python 环境”设置解释器；该环境须自行安装相应依赖。默认路径自动优先使用 App 管理并验证的运行环境，兼容已有本机环境。`LIVECAPTION_MODEL_HOME` 可把独立测试的模型与安装记录隔离到另一个目录，不修改正常用户数据。
+开发者使用自备 SaT 环境时，可以在“高级 → SaT 运行环境”设置解释器；该环境须自行安装相应依赖。默认路径自动优先使用 App 管理并验证的运行环境，兼容已有本机环境。`LIVECAPTION_MODEL_HOME` 可把独立测试的模型与安装记录隔离到另一个目录，不修改正常用户数据。
 
-源码中的 `Resources/Configuration.example.json` 是可填写模板；也可在 App 内创建配置并填写凭据。公开录音验证脚本额外需要 `ffmpeg`，正常运行和普通构建不需要它。
+源码中的 `Resources/Configuration.example.json` 是设置文件样例，可在“高级 → 设置文件 → 导入…”中导入，其中的 Key 字段会被忽略。公开录音验证脚本额外需要 `ffmpeg`，正常运行和普通构建不需要它。
 
 结束记录并退出旧版 App 后，正式发布使用：
 
@@ -85,7 +85,11 @@ bash scripts/build.sh --archive-legacy
 
 ## 配置与凭据
 
-完整可填写样例见 [Resources/Configuration.example.json](Resources/Configuration.example.json)。百炼翻译的基本配置为：
+所有设置集中保存在一个文件：`~/Library/Application Support/LiveCaption/settings.json`（设置 `LIVECAPTION_MODEL_HOME` 隔离测试时随之移动）。设置窗口里的修改立即生效并自动保存，没有“保存”按钮；每个选项都能在界面里修改，不需要手动编辑文件。设置窗口左上角的搜索框可以按日常用词查找选项，例如“透明”“降噪”“超时”，点击结果直接跳到对应分组。
+
+手动编辑设置文件后，在“高级 → 设置文件”点“重新读取”；“恢复默认设置…”会保留服务凭据和记录保存位置。从旧版本升级时，原来保存在应用偏好里的设置在首次启动时合并进设置文件，旧数据不修改、不删除；旧版桌面 `LiveCaption配置.json` 之后不再读取，需要时可以通过“导入…”手动导入。
+
+完整样例见 [Resources/Configuration.example.json](Resources/Configuration.example.json)。百炼翻译的基本配置为：
 
 ```json
 {
@@ -106,7 +110,8 @@ bash scripts/build.sh --archive-legacy
 ```
 
 - `bailianRegion` 支持 `singapore` 和 `beijing`。API Key、工作空间及地区需要匹配；`bailianWorkspaceID` 是工作空间 ID，不是显示名称。
-- API Key 不写在配置文件里，在设置的“云服务连接”中填写并点击“保存服务凭据”。
+- API Key 不写在设置文件里，在设置的“服务账号”中填写，输入后自动加密保存；清空输入框即删除。
+- `interface` 分组保存字号、背景不透明度和译音音量，`aiSummary` 分组保存 AI 标题与摘要服务；文件中无法识别的字段会原样保留。
 - Google 原文转写使用独立的 Google API Key，模型由 `transcribeModel` 指定。切到本机识别时设置 `transcribeProvider: "whisperKit"`，不需要云端转写密钥。
 - `translationMode: "subtitles"` 表示书面同译，`"speech"` 表示带译音同传。书面同译只请求文字，不生成付费译音后再丢弃。
 - 同传请求默认音色 `Tina`，显式关闭声音克隆；服务回显必须确认检测方式、输出模态和音色设置，否则停止发送。
@@ -114,7 +119,7 @@ bash scripts/build.sh --archive-legacy
 - `bailianTransport` 支持 PCM16 WebSocket 和原生 Opus WebRTC。旧配置未提供该字段时保留 WebRTC；选择传输方式不改变文字／语音输出模态。
 - Google 语音翻译的兼容线路可通过 `translateProvider: "google"` 选择；其纯文字翻译配置会在连接前被拒绝。
 
-普通配置文件修改后可使用“重读配置”，或在下一次开始记录时加载。凭据只保存在本机加密凭据文件中（AES-GCM，密钥由本机硬件 UUID 派生，文件拷到别的 Mac 无法解密），配置文件中的 Key 字段会被忽略，也不写入会话日志或 UserDefaults。模型、设备和设置不能替代 macOS 的实际采集授权。
+设置文件无法解析时，应用把它改名为 `settings-unreadable-<时间>.json` 保留，以默认设置启动并在设置窗口说明原因。凭据只保存在本机加密凭据文件中（AES-GCM，密钥由本机硬件 UUID 派生，文件拷到别的 Mac 无法解密），设置文件中的 Key 字段会被忽略，也不写入会话日志或应用偏好。模型、设备和设置不能替代 macOS 的实际采集授权。
 
 ## 字幕与 SaT 整理
 
@@ -242,7 +247,7 @@ LIVECAPTION_SAT_TEST_PYTHON="$HOME/Library/Application Support/LiveCaption/SaT/r
 LIVECAPTION_APP_PATH="$PWD/TestResults/dev/LiveCaption.app" bash scripts/build.sh
 ```
 
-App 中的音源、模式及其他选择保存在本机偏好中，启动和开始记录时保留这些选择；设置里的“重新读取”或“选择配置”会主动导入 JSON，并保存为后续启动使用的偏好。
+隔离开发包与正式版使用相同的应用标识；需要隔离设置文件、凭据文件和本地模型时，同时设置 `LIVECAPTION_MODEL_HOME`。
 
 工具链默认使用 `xcode-select -p`；可通过 `LIVECAPTION_DEVELOPER_DIR` 指定工具链目录，通过 `LIVECAPTION_BUILD_PATH` 指定独立构建缓存。
 
