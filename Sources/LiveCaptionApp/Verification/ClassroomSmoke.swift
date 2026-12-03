@@ -5,9 +5,9 @@ import LiveCaptionCore
 @MainActor enum ClassroomSmoke {
     static func run(fixture: String, output: String, pipeline: Pipeline, configurationPath: String? = nil, exerciseSwitches: Bool = false, session: AppSession) async {
         if let path = configurationPath {
-            do { session.config = try await Task.detached { try Configuration.load(from:URL(fileURLWithPath:path)) }.value; session.configurationReady = true }
-            catch { session.configurationReady = false; session.errorMessage = "验证配置读取失败" }
-        } else { await session.reloadConfiguration() }
+            do { session.config = try await Task.detached { try Configuration.load(from:URL(fileURLWithPath:path)) }.value }
+            catch { session.errorMessage = "验证配置读取失败" }
+        }
         let original = session.config
         session.verificationInProgress = true
         defer { session.verificationInProgress = false; session.config = original }

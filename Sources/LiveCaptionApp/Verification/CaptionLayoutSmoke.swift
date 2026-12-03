@@ -167,7 +167,7 @@ import LiveCaptionCore
         session.config=Configuration();session.config.pipeline = .translate;session.config.subtitleLayout = .bilingual
         session.fontSize=25;session.followsLatestCaption=true;session.sessionStartedAt=Date()
         let liveState=CommandLine.arguments.contains("--replay-live-state")
-        if liveState { session.running=true;session.status="翻译中";session.configurationReady=true }
+        if liveState { session.running=true;session.status="翻译中" }
         if CommandLine.arguments.contains("--replay-settings") { session.showSettings(.records) }
         let window=NSPanel(contentRect:NSRect(x:0,y:0,width:832,height:370),styleMask:[.borderless,.nonactivatingPanel,.resizable],backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false

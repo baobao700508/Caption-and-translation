@@ -1,38 +1,38 @@
 import SwiftUI
 import LiveCaptionCore
 
+/// AI 标题与摘要：默认关闭；开启后才展开服务设置，修改自动保存
 struct AIRecordSettings:View {
     @ObservedObject var controller:AIRecordController
     let root:URL
     var body:some View {
-        Section("AI 友好设置") {
-            Toggle("生成 AI 标题、摘要与索引",isOn:$controller.settings.enabled)
+        SettingsGroup("AI 标题与摘要",detail:"可选",anchor:"ai") {
+            Toggle("结束记录后生成 AI 标题、摘要与索引",isOn:$controller.settings.enabled)
                 .accessibilityIdentifier("ai-record-enabled")
-            Text("开启后，为新会话在结束时生成标题和简短摘要，并更新日志根目录的 index.md。关闭后不调用模型，也不更新 AI 索引。")
-                .font(.caption).foregroundStyle(.secondary)
-            Group {
-                TextField("AI Provider",text:$controller.settings.provider,prompt:Text("如 CPA；使用 Chat Completions 兼容接口"))
-                    .accessibilityIdentifier("ai-record-provider")
-                TextField("API 地址",text:$controller.settings.baseURL,prompt:Text("服务商提供的 Base URL，通常以 /v1 结尾"))
-                    .accessibilityIdentifier("ai-record-url")
-                Toggle("使用本机 CPA 配置中的 Key",isOn:$controller.settings.useLocalCPA)
-                    .accessibilityIdentifier("ai-record-local-cpa")
-                SecureField("API Key",text:$controller.apiKey,prompt:Text(controller.settings.useLocalCPA ? "使用 CPA 本机配置，不单独保存 Key" : "加密保存在本机"))
-                    .disabled(controller.settings.useLocalCPA)
-                    .accessibilityIdentifier("ai-record-key")
-                TextField("摘要模型",text:$controller.settings.model,prompt:Text("填写服务商提供的轻量快速模型 ID"))
-                    .accessibilityIdentifier("ai-record-model")
-            }.disabled(!controller.settings.enabled || controller.working)
-            Text("配置自动保存。CPA 本机模式直接读取现有配置，不单独保存 Key；手动填写的 Key 按 API 地址分别加密保存在本机，不与语音服务混用。转写文字会发给所选 Provider，录音不发送；摘要不阻塞录音或翻译，长记录分段概括后合并。")
-                .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button("测试连接",action:controller.testConnection).accessibilityIdentifier("ai-record-test")
-                Button(controller.inspecting ? "正在检查历史…" : "补齐历史摘要与索引…",action:controller.inspectHistory)
-                    .accessibilityIdentifier("ai-record-backfill")
-            }.disabled(!controller.settings.enabled || controller.working || controller.inspecting)
-            Text("重新开启不会自动补齐历史记录。请点击“补齐历史摘要与索引…”手动补齐记录中的标题、摘要和 index.md；已有摘要只修复索引，不重复调用模型。")
-                .font(.caption).foregroundStyle(.secondary)
-            if controller.working || controller.inspecting { ProgressView().controlSize(.small) }
+            SettingsNote("为新会话生成标题和简短摘要，并更新日志根目录的 index.md。只发送转写文字，不发送录音；摘要不阻塞录音或翻译，长记录分段概括后合并。")
+            if controller.settings.enabled {
+                Group {
+                    TextField("服务名称",text:$controller.settings.provider,prompt:Text("如 CPA；使用 Chat Completions 兼容接口"))
+                        .accessibilityIdentifier("ai-record-provider")
+                    TextField("API 地址",text:$controller.settings.baseURL,prompt:Text("服务商提供的 Base URL，通常以 /v1 结尾"))
+                        .accessibilityIdentifier("ai-record-url")
+                    Toggle("使用本机 CPA 配置中的 Key",isOn:$controller.settings.useLocalCPA)
+                        .accessibilityIdentifier("ai-record-local-cpa")
+                    if !controller.settings.useLocalCPA {
+                        CredentialField(title:"API Key",text:$controller.apiKey,prompt:"加密保存在本机").accessibilityIdentifier("ai-record-key")
+                    }
+                    TextField("摘要模型",text:$controller.settings.model,prompt:Text("服务商提供的轻量快速模型 ID"))
+                        .accessibilityIdentifier("ai-record-model")
+                }.disabled(controller.working)
+                SettingsNote("手动填写的 Key 按 API 地址分别加密保存在本机，不与语音服务混用；CPA 模式直接读取本机 CPA 配置，不另存 Key。")
+                HStack {
+                    Button("测试连接",action:controller.testConnection).accessibilityIdentifier("ai-record-test")
+                    Button(controller.inspecting ? "正在检查历史…":"补齐历史摘要与索引…",action:controller.inspectHistory)
+                        .accessibilityIdentifier("ai-record-backfill")
+                    if controller.working || controller.inspecting { ProgressView().controlSize(.small) }
+                }.disabled(controller.working || controller.inspecting)
+                SettingsNote("重新开启不会自动补齐历史记录；已有摘要只修复索引，不重复调用模型。")
+            }
             Text(controller.message).font(.caption).textSelection(.enabled).accessibilityIdentifier("ai-record-status")
         }
         .onAppear { controller.setRoot(root) }

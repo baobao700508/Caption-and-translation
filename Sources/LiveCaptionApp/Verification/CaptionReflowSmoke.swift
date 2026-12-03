@@ -86,10 +86,15 @@ import LiveCaptionCore
             await session.captionReflow.finish();try await log.finish(tailIncomplete:false)
             samples.append(["observed_final_bilingual_blocks":observedFinalBlocks,"semantic_quality":"Inspect the actual bilingual rows; block count alone does not prove alignment quality."])
             var changed=loaded.captionReflow; changed.enabled=false; changed.sat.minimumCharacters=160
-            let savedURL=FileManager.default.temporaryDirectory.appendingPathComponent("LiveCaption-reflow-save-\(UUID().uuidString).json")
-            defer { try? FileManager.default.removeItem(at:savedURL) }
+            let saveRoot=FileManager.default.temporaryDirectory.appendingPathComponent("LiveCaption-reflow-save-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at:saveRoot) }
+            try FileManager.default.createDirectory(at:saveRoot,withIntermediateDirectories:true)
+            let savedURL=saveRoot.appendingPathComponent("settings.json")
             try Data(#"{"pipeline":"transcribe","keepThisField":"unchanged"}"#.utf8).write(to:savedURL)
-            try await session.saveReflowConfiguration(changed,fileURL:savedURL)
+            let isolated=SessionConfigurationSmoke.isolated(in:saveRoot)
+            defer { isolated.discard() }
+            isolated.session.setSaTConfiguration(changed.sat);isolated.session.setReflowEnabled(changed.enabled)
+            await isolated.session.waitForSettingsSave()
             let saved=try JSONSerialization.jsonObject(with:Data(contentsOf:savedURL)) as! [String:Any]
             checks["sat_parameter_saved_without_changing_other_config"] = ((saved["captionReflow"] as? [String:Any])?["sat"] as? [String:Any])?["minimumCharacters"] as? Int == changed.sat.minimumCharacters && saved["keepThisField"] as? String == "unchanged" && saved["pipeline"] as? String == "transcribe"
             session.config.captionReflow=loaded.captionReflow

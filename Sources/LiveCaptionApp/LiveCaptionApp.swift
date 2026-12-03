@@ -23,7 +23,8 @@ import LiveCaptionCore
         let args = CommandLine.arguments
         if args.contains("--verify-onboarding") {
             // Interactive verification uses LIVECAPTION_MODEL_HOME for isolation.
-            session.verificationInProgress=true;session.config=Configuration();session.configurationReady=false
+            session.verificationInProgress=true;session.apply(AppSession.firstRunSnapshot)
+            session.config.apiKey="";session.config.bailianAPIKey=""
             session.showSettings(.session)
         } else if let index=args.firstIndex(of:"--verify-audio-routing"),args.count>index+1 {
             session.verificationInProgress=true
@@ -71,15 +72,15 @@ import LiveCaptionCore
                 await ClassroomSmoke.run(fixture:args[index+1],output:args[index+2],pipeline:Pipeline(rawValue:args[index+3]) ?? .transcribe,configurationPath:configPath,exerciseSwitches:args.contains("--verify-switches"),session:session)
                 if args.contains("--verification-exit") { NSApp.terminate(nil) }
             }
-        } else { Task {
-            await session.reloadConfiguration(preservePreferences: true)
-            if !session.configurationReady { session.showSettings() }
-        } }
+        } else if session.isFirstRun || session.setupIssue != nil {
+            // 新用户或开始条件不全时直接打开设置，第一页就提示还差什么
+            session.showSettings(.session)
+        }
         if let index = args.firstIndex(of: "--verify-launch"), args.count > index+1 {
             let path = args[index+1]
             DispatchQueue.main.asyncAfter(deadline: .now()+1) { [self] in
                 let panels = NSApp.windows.filter { $0 is NSPanel && $0.isVisible }
-                let evidence: [String: Any] = ["event_loop_responsive": true, "visible_panels": panels.count,"configuration_ready":session.configurationReady,"recording_active":session.running,"provider":session.config.provider.rawValue,"model":session.config.model,"pipeline":session.config.pipeline.rawValue,"status":session.status,"default_transport":session.config.provider == .whisperKit ? "local_coreml_gpu":(session.config.provider == .bailian ? "native_webrtc_opus":"websocket"), "scope": "应用内部启动和窗口状态；不等同于视觉与交互验收"]
+                let evidence: [String: Any] = ["event_loop_responsive": true, "visible_panels": panels.count,"configuration_ready":session.configurationProblem == nil,"settings_file":session.settingsStore.url.path,"recording_active":session.running,"provider":session.config.provider.rawValue,"model":session.config.model,"pipeline":session.config.pipeline.rawValue,"status":session.status,"default_transport":session.config.provider == .whisperKit ? "local_coreml_gpu":(session.config.provider == .bailian ? "native_webrtc_opus":"websocket"), "scope": "应用内部启动和窗口状态；不等同于视觉与交互验收"]
                 if let data = try? JSONSerialization.data(withJSONObject: evidence, options: [.prettyPrinted,.sortedKeys]) { try? data.write(to:URL(fileURLWithPath:path),options:.atomic) }
             }
         }
@@ -124,6 +125,7 @@ import LiveCaptionCore
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !terminationPending else { return .terminateLater }
+        session.flushSettings()
         session.localModels.cancelAll()
         guard session.running else { return .terminateNow }
         terminationPending=true

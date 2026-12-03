@@ -76,7 +76,7 @@ import LiveCaptionCore
             session.config.translateProvider = .bailian
             session.config.translationMode=speech ? .speech:.subtitles;session.config.subtitleLayout = .bilingual
             session.config.logDirectory=root.appendingPathComponent("app-file-logs").path
-            session.configurationReady=true;session.testOnlyFilePCM=pcm
+            session.testOnlyFilePCM=pcm
             func option(_ flag:String)->Double? {
                 guard let i=CommandLine.arguments.firstIndex(of:flag),i+1<CommandLine.arguments.count else { return nil }
                 return Double(CommandLine.arguments[i+1])
@@ -96,8 +96,7 @@ import LiveCaptionCore
             result["live_readable_while_running"]=session.running && journal.contains("\"track\":\"source\"") && live.count>100
             if CommandLine.arguments.contains("--file-disable-reflow-midway") {
                 result["sat_applied_before_disable"]=journal.contains("\"caption.layout.applied\"")
-                session.setReflowEnabled(false,fileURL:URL(fileURLWithPath:configurationPath))
-                await session.reflowSettingsSave?.value
+                session.setReflowEnabled(false)
                 result["disable_immediately_matches_provider_segments"]=session.captionParagraphs == session.providerCaptionParagraphs && !session.captionReflow.pending
                 // Changing the display policy explicitly changes identities once.
                 fixedIDs=[];fixedText=[:]

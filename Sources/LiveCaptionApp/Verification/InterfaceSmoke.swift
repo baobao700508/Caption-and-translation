@@ -10,10 +10,10 @@ import LiveCaptionCore
         session.verificationInProgress = true
         var config = Configuration(); config.pipeline = .translate
         config.bailianWorkspaceID = "interface-check"; config.bailianAPIKey = "interface-test-not-a-real-key"
-        session.config = config; session.configurationReady = true
+        session.config = config
         let initialRun = session.running
         var results:[String:Bool] = [:]
-        results.merge(await CaptionReflowControlSmoke.run(session:session)) { _,new in new }
+        results.merge(await CaptionReflowControlSmoke.run()) { _,new in new }
         results.merge(await SessionConfigurationSmoke.run()) { _,new in new }
         session.captionParagraphs=[]
         session.config=config
@@ -137,26 +137,35 @@ import LiveCaptionCore
         results["google_still_requires_its_key"] = session.configurationProblem != nil && !session.canToggleRecording
         session.showSettings(.models)
         results["model_download_page_can_open"] = session.settingsSection == .models && session.preferencesWindow?.isVisible == true
-        let newcomer=AppSession();newcomer.verificationInProgress=true;newcomer.configurationReady=false
-        let onboardingRoot=imageRoot.appendingPathComponent("first-run")
-        await newcomer.createInitialConfiguration(root:onboardingRoot)
-        results["first_run_creates_local_configuration"] = newcomer.configurationReady && newcomer.config.provider == .whisperKit
-        results["first_run_needs_no_cloud_credentials"] = newcomer.config.apiKey.isEmpty && newcomer.config.bailianAPIKey.isEmpty
-        results["first_run_opens_downloads_without_recording"] = newcomer.settingsSection == .models && !newcomer.running
-        let original=try? Data(contentsOf:onboardingRoot.appendingPathComponent("Configuration.json"))
-        await newcomer.createInitialConfiguration(root:onboardingRoot)
-        results["first_run_never_overwrites_existing_config"] = original == (try? Data(contentsOf:onboardingRoot.appendingPathComponent("Configuration.json")))
-        do {
-            let connectionFile=onboardingRoot.appendingPathComponent("connection.json")
-            try Data(#"{"captionReflow":{"enabled":false,"engine":"sat"},"extensionField":"preserved","apiKey":"old-placeholder"}"#.utf8).write(to:connectionFile)
-            var connection=Configuration();connection.pipeline = .translate;connection.bailianRegion = .beijing;connection.bailianWorkspaceID="test-workspace"
-            connection.apiKey="test-key-not-real";connection.bailianAPIKey="test-bailian-key-not-real"
-            _ = try await CaptionReflowSettingsWriter().saveConnection(connection,url:connectionFile)
-            let document=try JSONSerialization.jsonObject(with:Data(contentsOf:connectionFile)) as? [String:Any]
-            results["connection_save_preserves_other_settings"] = document?["extensionField"] as? String == "preserved" && (document?["captionReflow"] as? [String:Any])?["enabled"] as? Bool == false
-            results["connection_save_removes_credentials_from_file"] = document?["apiKey"] == nil && document?["bailianAPIKey"] == nil && document?["bailianRegion"] as? String == "beijing"
-        } catch { results["connection_save_preserves_other_settings"]=false;results["connection_save_removes_credentials_from_file"]=false }
-        newcomer.preferencesWindow?.close()
+        var pagesOpen=true
+        for section in SettingsSection.allCases {
+            session.showSettings(section)
+            try? await Task.sleep(nanoseconds:120_000_000)
+            pagesOpen = pagesOpen && session.settingsSection == section && session.preferencesWindow?.isVisible == true
+            if let window=NSApp.windows.first(where:{$0.title == "LiveCaption 设置"}),let view=window.contentView,
+               let bitmap=view.bitmapImageRepForCachingDisplay(in:view.bounds) {
+                view.cacheDisplay(in:view.bounds,to:bitmap)
+                try? bitmap.representation(using:.png,properties:[:])?.write(to:imageRoot.appendingPathComponent("settings-\(section.rawValue).png"))
+            }
+        }
+        results["every_settings_page_opens"] = pagesOpen
+        // 以前只能手改配置文件的选项，现在都能从搜索找到对应分页
+        func found(_ query:String,_ section:SettingsSection)->Bool { SettingsSearch.results(for:query).contains { $0.section == section } }
+        results["search_finds_options_by_everyday_words"] = found("密钥",.services) && found("降噪",.audio) && found("字号",.appearance)
+            && found("websocket",.advanced) && found("语段检测",.advanced) && found("导入",.advanced) && SettingsSearch.results(for:"不存在的设置").isEmpty
+        results["search_entries_point_to_real_pages"] = SettingsSearch.entries.allSatisfy { !$0.anchor.isEmpty }
+        session.showSettings(.records,anchor:"ai")
+        results["anchor_navigation_selects_page"] = session.settingsSection == .records
+        // 缺少条件时给出去处：缺 Key 去服务账号；Google 书面同译一键改用百炼
+        session.config.pipeline = .translate;session.config.translationMode = .subtitles;session.config.translateProvider = .bailian
+        session.config.bailianAPIKey=""
+        results["missing_key_routes_to_services"] = session.setupIssue == .missingKey(.bailian) && session.setupIssue?.section == .services && session.attentionSections.contains(.services)
+        session.config.bailianAPIKey="interface-test-not-a-real-key"
+        session.config.translateProvider = .google
+        results["google_text_only_explained"] = session.setupIssue == .googleTextOnly && !session.canToggleRecording
+        session.resolve(.googleTextOnly)
+        results["google_text_only_one_click_fix"] = session.config.translateProvider == .bailian && session.setupIssue == nil
+        results["first_run_defaults_need_no_cloud_credentials"] = AppSession.firstRunSnapshot.configuration.provider == .whisperKit
         session.preferencesWindow?.close()
         let report:[String:Any] = ["scope":"实际AppKit窗口控制器与界面状态检查；不启动采集或调用云模型，不代替截图与点击验收","tested_at":SessionLog.timestamp(),"menu_bar_diagnostics":session.menuBar?.diagnostics as Any? ?? [:],"checks":results,"success":results.values.allSatisfy{$0}]
         let url = URL(fileURLWithPath:output)
@@ -164,7 +173,7 @@ import LiveCaptionCore
         if let data = try? JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]) { try? data.write(to:url,options:.atomic) }
         // 隔离包的交互验收状态；不启动声音设备、网络或真实会话。
         if CommandLine.arguments.contains("--interface-preview") {
-            session.config=config;session.configurationReady=true;session.errorMessage=nil;session.feedback=nil
+            session.config=config;session.errorMessage=nil;session.feedback=nil
             session.captionParagraphs=[];session.sourceText="What matters is whether the next sentence completes the explanation."
             session.translatedText="关键在于，后面的一句话是否还在补充同一个解释。"
             session.running=true;session.status="界面验收 · 未采集声音"

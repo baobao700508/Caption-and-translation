@@ -7,15 +7,16 @@ import LiveCaptionCore
 
 @MainActor final class AppSession: ObservableObject {
     static let shared = AppSession()
-    @Published var config = Configuration()
+    /// 任何字段变化（界面绑定或代码修改）都会自动保存，不需要逐处调用保存
+    @Published var config = Configuration() { didSet { settingsChanged() } }
     @Published var status = "未开始"
     @Published var errorMessage: String?
     @Published var running = false
     @Published var busy = false
-    @Published var configurationReady = false
-    @Published var configurationLoading = false
     @Published var presentation: CaptionPresentation = .expanded
     @Published var settingsSection: SettingsSection = .session
+    /// 设置窗口打开后滚动到的分组；由搜索结果和问题提示的“前往”按钮设置
+    @Published var settingsAnchor: String?
     private var feedbackDismissTask:Task<Void,Never>?
     @Published var feedback: String? {
         didSet {
@@ -35,6 +36,17 @@ import LiveCaptionCore
     var menuBar: MenuBarController?
     let localModels=LocalModelManager()
     let aiRecords:AIRecordController
+    let settingsStore:SettingsStore
+    let credentials:CredentialVault
+    /// 本次启动前没有任何设置（新用户），启动后打开设置窗口引导
+    private(set) var isFirstRun=false
+    /// 旧版本使用过的配置文件；设置已合并进设置文件，这里只用于提示用户它不再被读取
+    private(set) var legacyConfigurationFile:URL?
+    private var settingsRevision:UInt64=0
+    private(set) var settingsSave:Task<Void,Never>?
+    private var restoringSettings=false
+    private var savedCredentials:[TranslationProvider:String]=[:]
+    private var pendingReflowSaveLog:(revision:UInt64,enabled:Bool)?
     @Published var sourceText = "选择音源，开始会话记录"
     @Published var translatedText = ""
     @Published var captionParagraphs: [CaptionParagraph] = []
@@ -47,9 +59,7 @@ import LiveCaptionCore
         guard let (transcript,epoch,_)=lastCaptionSnapshot else { return [] }
         return transcript.captionParagraphs(epoch:epoch)
     }
-    private let reflowSettingsWriter=CaptionReflowSettingsWriter()
     private var reflowSettingsRevision:UInt64=0
-    private(set) var reflowSettingsSave:Task<Void,Never>?
     lazy var captionReflow:CaptionReflowCoordinator = {
         let coordinator=CaptionReflowCoordinator()
         coordinator.onChange = { [weak self] rows,status in
@@ -76,10 +86,11 @@ import LiveCaptionCore
     var recordingPlayer: AVAudioPlayer?
     var recordingPlaybackTask: Task<Void, Never>?
     @Published var currentDirectory: URL?
-    @Published var passthrough = false { didSet { overlay?.setPassthrough(passthrough); saveAppearance() } }
-    @Published var fontSize = 25.0 { didSet { saveAppearance() } }
-    @Published var overlayOpacity = 0.85 { didSet { saveAppearance() } }
-    @Published var volume: Float = 0.7 { didSet { hardware.volume = volume } }
+    // 鼠标穿透每次启动都从关闭开始，保证浮窗控件可以点到，因此不保存
+    @Published var passthrough = false { didSet { overlay?.setPassthrough(passthrough) } }
+    @Published var fontSize = 25.0 { didSet { settingsChanged() } }
+    @Published var overlayOpacity = 0.85 { didSet { settingsChanged() } }
+    @Published var volume: Float = 0.7 { didSet { hardware.volume = volume; settingsChanged() } }
     lazy var hardware = AudioHardware()
     var overlay: OverlayController?
     private var logger: SessionLog?
@@ -110,9 +121,6 @@ import LiveCaptionCore
     private var runID = UUID()
     private var stopping = false
     private var resumeHandle: String?
-    private var fileDate: Date = .distantPast
-    private var configurationURL = Configuration.desktopURL
-    private var configurationRequestID = UUID()
     var testOnlySystemPID: pid_t?
     var verificationInProgress = false
     var testOnlyFilePCM: Data?
@@ -122,23 +130,40 @@ import LiveCaptionCore
     private var routeRecoveryTask:Task<Void,Never>?
     private(set) var audioInputRestartCount=0
     private(set) var audioEngineResumeCount=0
-    private var preferencesRevision:UInt64=0
-    private var hasRuntimePreferences=false
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     private var suspendTask: Task<Void,Never>?
     private var resumeWanted = false
     private let preferences:UserDefaults
-    init(defaults:UserDefaults = .standard,configurationURL:URL = Configuration.desktopURL) {
+    init(defaults:UserDefaults = .standard,settingsStore:SettingsStore = SettingsStore(),credentials:CredentialVault = .shared) {
         preferences=defaults
-        aiRecords=AIRecordController(defaults:defaults)
-        self.configurationURL=configurationURL
-        if defaults.object(forKey:"caption-font-size") != nil { fontSize = min(44,max(16,defaults.double(forKey:"caption-font-size"))) }
-        if defaults.object(forKey:"caption-opacity") != nil { overlayOpacity = min(1,max(0.45,defaults.double(forKey:"caption-opacity"))) }
-        // Mouse passthrough deliberately starts off so the floating controls remain reachable.
-        if let saved = preferences.data(forKey: "runtime-settings"), let restored = try? Configuration.decode(saved) {
-            config = restored;hasRuntimePreferences=true
+        self.settingsStore=settingsStore
+        self.credentials=credentials
+        var snapshot=Self.firstRunSnapshot
+        var needsFirstWrite=false
+        var loadProblem:String?
+        do {
+            if let stored=try settingsStore.read() { snapshot=stored }
+            else if let legacy=LegacySettings.snapshot(defaults:defaults) {
+                snapshot=legacy;needsFirstWrite=true
+                legacyConfigurationFile=LegacySettings.configurationFile(defaults:defaults)
+            } else { isFirstRun=true;needsFirstWrite=true }
+        } catch {
+            let backup=settingsStore.setAsideUnreadableFile()
+            loadProblem="设置文件无法读取，已改用默认设置"+(backup.map { "；原文件另存为 \($0.lastPathComponent)" } ?? "")+"。"
+            needsFirstWrite=true
         }
+        aiRecords=AIRecordController(settings:snapshot.aiSummary)
+        restoringSettings=true
+        apply(snapshot)
+        for provider in [TranslationProvider.google,.bailian] { savedCredentials[provider]=credentials.load(KeyStorage.service(for:provider)) ?? "" }
+        config.apiKey=savedCredentials[.google] ?? "";config.bailianAPIKey=savedCredentials[.bailian] ?? ""
+        restoringSettings=false
+        errorMessage=loadProblem
+        aiRecords.onSettingsChange = { [weak self] in self?.settingsChanged() }
+        // 首份设置文件当场写出，不经过延迟保存，避免与随后启动的验证流程交错
+        if needsFirstWrite { _ = try? settingsStore.write(settingsSnapshot,revision:0) }
+        localModels.refresh(config)
         // AVAudioEngine posts from its internal serial queue. A main OperationQueue
         // observer waits synchronously and deadlocks against engine teardown on main.
         routeObserver = NotificationCenter.default.addObserver(forName:.AVAudioEngineConfigurationChange,object:nil,queue:nil) { [weak self] notification in
@@ -187,135 +212,142 @@ extension AppSession {
     }
 }
 
-// MARK: - 配置与偏好
+// MARK: - 设置的读取与自动保存
 extension AppSession {
-    func reloadConfiguration(preservePreferences: Bool = false) async {
-        let requestID = UUID(); configurationRequestID = requestID
-        let reflowRevisionAtLoad=reflowSettingsRevision
-        let preferencesRevisionAtLoad=preferencesRevision
-        configurationLoading = true
-        defer { if configurationRequestID == requestID { configurationLoading = false } }
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds:8_000_000_000)
-            guard let self, self.configurationRequestID == requestID, self.configurationLoading else { return }
-            self.errorMessage = "配置读取仍在等待系统响应；可点“选择配置…”重新授予文件访问。"
+    /// 新用户的初始设置：本机 Whisper 原文转写，不需要任何云端凭据
+    static var firstRunSnapshot:SettingsSnapshot {
+        var snapshot=SettingsSnapshot()
+        snapshot.configuration.pipeline = .transcribe
+        snapshot.configuration.transcribeProvider = .whisperKit
+        snapshot.configuration.captionReflow.enabled=false
+        return snapshot
+    }
+    var settingsSnapshot:SettingsSnapshot {
+        var configuration=config;configuration.apiKey="";configuration.bailianAPIKey=""
+        var interface=InterfacePreferences()
+        interface.fontSize=fontSize;interface.opacity=overlayOpacity;interface.volume=(Double(volume)*1000).rounded()/1000 // Float 转 Double 会带出 0.699999988 这类尾数，手动编辑时难读
+        return SettingsSnapshot(configuration:configuration,interface:interface,aiSummary:aiRecords.settings)
+    }
+    /// 载入设置时不触发保存；凭据保留本机加密存储中的当前值
+    func apply(_ snapshot:SettingsSnapshot) {
+        let wasRestoring=restoringSettings
+        restoringSettings=true
+        defer { restoringSettings=wasRestoring }
+        var configuration=snapshot.configuration
+        configuration.apiKey=config.apiKey;configuration.bailianAPIKey=config.bailianAPIKey
+        config=configuration
+        let interface=snapshot.interface.clamped
+        fontSize=interface.fontSize;overlayOpacity=interface.opacity;volume=Float(interface.volume)
+        if aiRecords.settings != snapshot.aiSummary { aiRecords.settings=snapshot.aiSummary }
+    }
+    /// 所有设置变化都经过这里：合并 0.25 秒内的连续修改（拖动滑块、输入文字），再依次写入设置文件与凭据存储。
+    /// 验证流程会临时改动配置，期间一律不保存。
+    func settingsChanged() {
+        guard !restoringSettings,!verificationInProgress else { return }
+        settingsRevision += 1
+        let revision=settingsRevision,previous=settingsSave
+        previous?.cancel()
+        settingsSave=Task { [weak self] in
+            do { try await Task.sleep(nanoseconds:250_000_000) } catch { return }
+            await previous?.value // 上一次写入若已开始，等它结束再写，保证落盘顺序
+            await self?.persistSettings(revision:revision)
         }
-        let fallback = configurationURL
-        let bookmark = verificationInProgress ? nil : preferences.data(forKey:"configuration-bookmark")
-        let useVault = !verificationInProgress
-        let result = await Task.detached(priority: .userInitiated) { () -> Result<(Configuration, Date, URL), Error> in
-            do {
-                var stale = false
-                let url = bookmark.flatMap { try? URL(resolvingBookmarkData:$0,options:.withSecurityScope,relativeTo:nil,bookmarkDataIsStale:&stale) } ?? fallback
-                let scoped = url.startAccessingSecurityScopedResource(); defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                var config = try Configuration.load(from: url)
-                // 凭据只来自本机加密存储；桌面配置文件里残留的 Key 一律忽略
-                if useVault { config.bailianAPIKey = KeyStorage.load(provider:.bailian) ?? ""; config.apiKey = KeyStorage.load() ?? "" }
-                let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return .success((config,date,url))
-            } catch { return .failure(error) }
-        }.value
-        guard configurationRequestID == requestID else { return }
-        switch result {
-        case .success(let (loaded,date,url)):
-            configurationURL = url
-            let currentReflow=config.captionReflow
-            // File dates also change when SaT/credentials save unrelated fields.
-            // Automatic startup refreshes credentials, preserving the user's UI choices.
-            // Only an explicit import/reload replaces already-saved preferences.
-            if (!preservePreferences || !hasRuntimePreferences) && preferencesRevision == preferencesRevisionAtLoad { config = loaded }
-            if reflowSettingsRevision != reflowRevisionAtLoad { config.captionReflow=currentReflow }
-            config.bailianAPIKey = loaded.bailianAPIKey
-            config.apiKey = loaded.apiKey
-            if !verificationInProgress && preferences.integer(forKey:"caption-layout-control-version") < 1 {
-                if config.subtitleLayout == .source {
-                    config.subtitleLayout = .bilingual
-                    feedback = "已恢复译文显示；可在字幕顶部选择原文、译文或双语。"
+    }
+    func waitForSettingsSave() async { await settingsSave?.value }
+    private var credentialChanges:[(TranslationProvider,String)] {
+        [(TranslationProvider.google,config.apiKey),(.bailian,config.bailianAPIKey)].filter { savedCredentials[$0.0] != $0.1 }
+    }
+    nonisolated private static func write(_ snapshot:SettingsSnapshot,revision:UInt64,credentials changes:[(TranslationProvider,String)],
+                                          store:SettingsStore,vault:CredentialVault) -> String? {
+        for (provider,key) in changes where !vault.save(key,for:KeyStorage.service(for:provider)) {
+            return "服务凭据未能保存到本机加密存储，请检查磁盘权限后重新填写。"
+        }
+        do { try store.write(snapshot,revision:revision);return nil }
+        catch { return "设置已生效，但自动保存失败："+error.localizedDescription }
+    }
+    private func persistSettings(revision:UInt64) async {
+        guard !verificationInProgress,revision == settingsRevision else { return }
+        let snapshot=settingsSnapshot,changes=credentialChanges,store=settingsStore,vault=credentials
+        let problem=await Task.detached { Self.write(snapshot,revision:revision,credentials:changes,store:store,vault:vault) }.value
+        finishSave(revision:revision,credentials:changes,problem:problem)
+    }
+    private func finishSave(revision:UInt64,credentials changes:[(TranslationProvider,String)],problem:String?) {
+        if problem == nil || !problem!.hasPrefix("服务凭据") { for (provider,key) in changes { savedCredentials[provider]=key } }
+        guard revision == settingsRevision else { return }
+        settingsSave=nil
+        if let problem { errorMessage=redacted(problem);return }
+        if errorMessage?.contains("自动保存失败") == true || errorMessage?.hasPrefix("服务凭据未能保存") == true { errorMessage=nil }
+        if let saved=pendingReflowSaveLog {
+            pendingReflowSaveLog=nil
+            if running {
+                Task { [weak self] in
+                    do { try await self?.logger?.reflowTrace(CaptionReflowTrace("caption.reflow.configuration_saved",[
+                        "revision":saved.revision,"enabled":saved.enabled,"engine":CaptionReflowEngine.sat.rawValue])) }
+                    catch { self?.errorMessage="整理设置已保存，但行为日志写入失败。" }
                 }
-                preferences.set(1,forKey:"caption-layout-control-version"); savePreferences()
             }
-            fileDate = date
-            if !verificationInProgress { preferences.set(date,forKey:"last-config-date") }
-            errorMessage = nil
-            configurationReady = true
-            savePreferences()
-        case .failure:
-            configurationReady = false; errorMessage = "配置无法读取；可用“选择配置”选取桌面 JSON 文件，授予文件访问权限。"
         }
     }
-    func chooseConfiguration() async {
-        let panel = NSOpenPanel(); panel.canChooseFiles = true; panel.canChooseDirectories = false
-        panel.message = "选择桌面 LiveCaption配置.json"; panel.directoryURL = Configuration.desktopURL.deletingLastPathComponent()
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        if let data = try? url.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil) { preferences.set(data,forKey:"configuration-bookmark") }
-        configurationURL = url; await reloadConfiguration()
+    /// 立即写入尚未保存的修改：退出应用、开始记录前调用
+    func flushSettings() {
+        guard settingsSave != nil,!verificationInProgress else { return }
+        settingsSave?.cancel()
+        settingsRevision += 1
+        let changes=credentialChanges
+        finishSave(revision:settingsRevision,credentials:changes,
+                   problem:Self.write(settingsSnapshot,revision:settingsRevision,credentials:changes,store:settingsStore,vault:credentials))
     }
-    var selectedConfigurationURL: URL { configurationURL }
-    func openConfiguration() { NSWorkspace.shared.open(configurationURL) }
-    func createInitialConfiguration(root:URL?=nil) async {
-        guard !running && !busy else { return }
-        let url=(root ?? LocalModelFiles.root).appendingPathComponent("Configuration.json")
+    /// 手工编辑设置文件后重新读取；服务凭据不受影响
+    func reloadSettingsFile() {
+        guard !running,!busy else { return }
+        settingsSave?.cancel();settingsSave=nil
         do {
-            try FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
-            if !FileManager.default.fileExists(atPath:url.path) {
-                var initial=Configuration();initial.pipeline = .transcribe;initial.transcribeProvider = .whisperKit
-                initial.captionReflow.enabled=false
-                let encoder=JSONEncoder();encoder.outputFormatting=[.prettyPrinted,.sortedKeys]
-                try encoder.encode(initial).write(to:url,options:.withoutOverwriting)
+            guard let snapshot=try settingsStore.read() else {
+                settingsChanged();feedback="设置文件不存在，已按当前设置重新创建。";return
             }
-            let bookmark=try url.bookmarkData(options:.withSecurityScope,includingResourceValuesForKeys:nil,relativeTo:nil)
-            if !verificationInProgress { preferences.set(bookmark,forKey:"configuration-bookmark") }
-            configurationURL=url
-            await reloadConfiguration()
-            showSettings(.models)
-            feedback="配置已创建。下载 Whisper 后即可本地转写；需要翻译时再填写云服务凭据。"
-        } catch { errorMessage="无法创建配置："+error.localizedDescription }
+            apply(snapshot);localModels.refresh(config)
+            errorMessage=nil;feedback="已重新读取设置文件。"
+        } catch { errorMessage="设置文件无法读取，当前设置保持不变："+error.localizedDescription }
     }
-    func saveCloudCredentials() async {
-        let snapshot=config
-        guard snapshot.provider != .whisperKit,!snapshot.activeAPIKey.isEmpty else {
-            errorMessage="请先填写当前云服务的 API Key。";return
-        }
-        let saved=await Task.detached { ()->Bool in
-            KeyStorage.save(snapshot.activeAPIKey,provider:snapshot.provider)
-        }.value
-        guard saved else { errorMessage="凭据未能保存到本机加密存储，请检查磁盘权限后重试。";return }
+    /// 导入旧版配置文件或其他设备的设置文件；文件里的 Key 字段一律忽略
+    func importSettings() {
+        guard !running,!busy else { return }
+        let panel=NSOpenPanel();panel.canChooseFiles=true;panel.canChooseDirectories=false
+        panel.allowedContentTypes=[.json];panel.message="选择要导入的 LiveCaption 设置或旧版配置文件"
+        guard panel.runModal() == .OK,let url=panel.url else { return }
         do {
-            fileDate=try await reflowSettingsWriter.saveConnection(snapshot,url:configurationURL)
-            preferences.set(fileDate,forKey:"last-config-date")
-            savePreferences();feedback="服务凭据已加密保存在本机，其他选择已保存。"
-        } catch { errorMessage="凭据已加密保存，但配置文件未能保存："+error.localizedDescription }
+            let snapshot=try SettingsStore.decode(Data(contentsOf:url))
+            apply(snapshot);settingsChanged();localModels.refresh(config)
+            errorMessage=nil;feedback="已导入 \(url.lastPathComponent)；服务凭据保持不变。"
+        } catch { errorMessage="无法导入该文件："+error.localizedDescription }
     }
-    func preferencesChanged() { savePreferences() }
-    private func saveAppearance() {
-        guard !verificationInProgress else { return }
-        preferences.set(fontSize,forKey:"caption-font-size")
-        preferences.set(overlayOpacity,forKey:"caption-opacity")
+    /// 恢复默认设置；服务凭据与记录保存位置保持不变
+    func resetSettings() {
+        guard !running,!busy else { return }
+        var snapshot=Self.firstRunSnapshot
+        snapshot.configuration.logDirectory=config.logDirectory
+        apply(snapshot);settingsChanged();localModels.refresh(config)
+        errorMessage=nil;feedback="已恢复默认设置；服务凭据与保存位置未改变。"
     }
-    private func savePreferences() {
-        guard !verificationInProgress else { return }
-        preferencesRevision += 1;hasRuntimePreferences=true
-        var safe = config; safe.apiKey = ""; safe.bailianAPIKey = ""
-        if let data = try? JSONEncoder().encode(safe) { preferences.set(data, forKey: "runtime-settings") }
+    func revealSettingsFile() {
+        flushSettings()
+        NSWorkspace.shared.activateFileViewerSelecting([settingsStore.url])
     }
 }
 
 // MARK: - 录制、采集与发送
 extension AppSession {
     func start(persistSettings: Bool = true) async {
-        guard !running && !busy && configurationReady else { return }
+        guard !running && !busy else { return }
         stopRecordingPlayback()
+        if persistSettings { flushSettings() }
         busy = true; stopping = false; errorMessage = nil; status = "准备中"
-        if persistSettings { await reloadConfiguration(preservePreferences: true) }
         do {
-            guard configurationReady else { throw CaptionError.message("配置尚未就绪，请先选择配置文件") }
             try config.validate()
             if config.provider == .whisperKit && !LocalModelFiles.whisperReady(config.localWhisper) {
                 showSettings(.models)
                 throw CaptionError.message("请先在“本地模型”完成 Whisper 下载与验证，再开始记录。")
             }
-            if persistSettings && config.provider != .whisperKit { let key = config.activeAPIKey; let provider = config.provider; await Task.detached { KeyStorage.save(key,provider:provider) }.value }
-            if persistSettings { savePreferences() }
             let root = URL(fileURLWithPath:(config.logDirectory as NSString).expandingTildeInPath)
             if let bookmark = preferences.data(forKey:"log-directory-bookmark") {
                 logScopeURL = await Task.detached {
@@ -580,46 +612,27 @@ extension AppSession {
     func useLayoutLogger(_ log:SessionLog) { layoutLogger=log }
     /// This synchronous entry point is used by the actual UI switch. Disk and
     /// credential storage work must never delay cancellation or revert the runtime state.
-    func setReflowEnabled(_ enabled:Bool,fileURL:URL?=nil) {
+    func setReflowEnabled(_ enabled:Bool) {
         var value=config.captionReflow;value.enabled=enabled
         do {
             if enabled { try value.validate() }
-            let revision=applyReflowConfiguration(value,origin:"switch")
-            queueReflowSave(value,revision:revision,url:fileURL ?? configurationURL)
+            applyReflowConfiguration(value,origin:"switch")
         } catch { errorMessage="无法开启 SaT 整理："+config.redacted(error.localizedDescription) }
     }
-    func setSaTConfiguration(_ sat:SaTReflowConfiguration,fileURL:URL?=nil) {
+    func setSaTConfiguration(_ sat:SaTReflowConfiguration) {
         var value=config.captionReflow;value.sat=sat
-        let revision=applyReflowConfiguration(value,origin:"sat_parameters_autosave")
-        queueReflowSave(value,revision:revision,url:fileURL ?? configurationURL,delay:250_000_000)
+        applyReflowConfiguration(value,origin:"sat_parameters_autosave")
     }
-    private func queueReflowSave(_ value:CaptionReflowConfiguration,revision:UInt64,url:URL,delay:UInt64=0) {
-        reflowSettingsSave?.cancel()
-        reflowSettingsSave=Task {
-            do {
-                if delay>0 { try await Task.sleep(nanoseconds:delay) }
-                guard revision == reflowSettingsRevision,!Task.isCancelled else { return }
-                try await persistReflowConfiguration(value,revision:revision,url:url)
-            } catch is CancellationError { return }
-            catch {
-                guard revision == reflowSettingsRevision else { return }
-                if !verificationInProgress,let date=try? url.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate {
-                    fileDate=date;preferences.set(date,forKey:"last-config-date");savePreferences()
-                }
-                errorMessage="SaT 设置已生效，但自动保存失败："+config.redacted(error.localizedDescription)
-            }
-        }
-    }
-    @discardableResult private func applyReflowConfiguration(_ value:CaptionReflowConfiguration,origin:String)->UInt64 {
+    private func applyReflowConfiguration(_ value:CaptionReflowConfiguration,origin:String) {
         let previous=config.captionReflow,hadPending=captionReflow.pending
         reflowSettingsRevision += 1
-        config.captionReflow=value
+        config.captionReflow=value // 随设置文件自动保存
+        pendingReflowSaveLog=(reflowSettingsRevision,value.enabled)
         if previous != value || !value.enabled { captionReflow.cancel() }
         if !running && !verificationInProgress {
             reflowStatus=value.enabled ? "SaT 已开启，开始记录后整理":"未启用 · 按服务器语段显示"
         } else if let (transcript,epoch,pipeline)=lastCaptionSnapshot { displayTranscript(transcript,epoch:epoch,pipeline:pipeline) }
         else { captionReflow.update([],configuration:value,context:"settings:\(runID)") }
-        savePreferences()
         let revision=reflowSettingsRevision,log=running ? logger:nil,snapshot=config
         Task {
             do {
@@ -629,26 +642,9 @@ extension AppSession {
                     "engine":value.engine.rawValue,"sat_model":value.sat.model,"sat_threshold":value.sat.paragraphThreshold,"sat_minimum_characters":value.sat.minimumCharacters,"pending_work_cancelled":hadPending,"runtime_applied_immediately":true]))
             } catch { errorMessage="整理设置已生效，但行为日志写入失败。" }
         }
-        feedback=value.enabled ? "后台整理已开启，正在自动保存。":"后台整理已关闭；原文、译文与日志继续。"
-        return revision
-    }
-    private func persistReflowConfiguration(_ value:CaptionReflowConfiguration,revision:UInt64,url:URL) async throws {
-        let date=try await reflowSettingsWriter.save(value,revision:revision,url:url)
-        guard revision == reflowSettingsRevision,let date else { return }
-        fileDate=date
-        if !verificationInProgress { preferences.set(date,forKey:"last-config-date") }
-        savePreferences()
-        feedback=value.enabled ? "后台整理已开启并保存。":"后台整理已关闭并保存；原文、译文与日志继续。"
-        if running {
-            do { try await logger?.reflowTrace(CaptionReflowTrace("caption.reflow.configuration_saved",[
-                "revision":revision,"enabled":value.enabled,"engine":value.engine.rawValue])) }
-            catch { errorMessage="整理设置已保存，但行为日志写入失败。" }
+        if previous.enabled != value.enabled {
+            feedback=value.enabled ? "后台整理已开启。":"后台整理已关闭；原文、译文与日志继续。"
         }
-    }
-    func saveReflowConfiguration(_ value:CaptionReflowConfiguration,fileURL:URL?=nil) async throws {
-        if value.enabled { try value.validate() }
-        let revision=applyReflowConfiguration(value,origin:"save_model_parameters")
-        try await persistReflowConfiguration(value,revision:revision,url:fileURL ?? configurationURL)
     }
 }
 
@@ -656,7 +652,7 @@ extension AppSession {
 extension AppSession {
     func changePipeline(_ pipeline: Pipeline) async {
         guard !busy && !stopping && pipeline != config.pipeline else { return }
-        let previous = config; let previousEpoch = epoch; config.pipeline = pipeline; savePreferences()
+        let previous = config; let previousEpoch = epoch; config.pipeline = pipeline
         guard running else { return }
         hardware.clearPlayback(); hardware.playbackEnabled = false; resumeHandle = nil
         busy = true; status = "切换线路中"
@@ -665,7 +661,7 @@ extension AppSession {
             hardware.playbackEnabled = pipeline == .translate && config.translationMode == .speech
             status = pipeline == .transcribe ? "转写中" : "翻译中"; try await logger?.setState(status)
         } catch {
-            config = previous; savePreferences(); errorMessage = "线路切换失败："+redacted(error.localizedDescription)
+            config = previous; errorMessage = "线路切换失败："+redacted(error.localizedDescription)
             if connection != nil && running && !stopping {
                 epoch = previousEpoch; resumeHandle = handles[epoch]
                 try? await logger?.activateEpoch(epoch,configuration:previous)
@@ -680,13 +676,13 @@ extension AppSession {
         guard !busy && !stopping && config.translationMode != mode else { return }
         let previous = config; let previousEpoch = epoch
         config.translationMode = mode
-        guard running else { savePreferences(); return }
+        guard running else { return }
         busy = true; status = "切换输出中"
         hardware.clearPlayback(); hardware.playbackEnabled = false
         do {
             // Qwen modalities are configured server-side, so subtitle-only must open a text-only session.
             try await openConnection(config:config,resuming:nil,change:true)
-            savePreferences(); status = config.pipeline == .translate ? "翻译中" : "转写中"
+            status = config.pipeline == .translate ? "翻译中" : "转写中"
             try await logger?.setState(status)
         } catch {
             config = previous; epoch = previousEpoch
@@ -700,7 +696,6 @@ extension AppSession {
     func setAudioOption(_ keyPath:WritableKeyPath<Configuration,Bool>,_ value:Bool) {
         guard !busy,!stopping,config[keyPath:keyPath] != value else { return }
         config[keyPath:keyPath]=value
-        savePreferences() // Persist synchronously, before another click can start a reload.
         Task { await changeInput() }
     }
     private func audioConfigurationChanged(_ engine:AVAudioEngine) {
@@ -727,7 +722,6 @@ extension AppSession {
         }
     }
     func changeInput(origin:String="user") async {
-        if origin == "user" { savePreferences() }
         guard running && !busy && !stopping else { return }
         routeRecoveryTask?.cancel();routeRecoveryTask=nil
         audioInputRestartCount += 1
@@ -849,7 +843,7 @@ extension AppSession {
     func chooseLogDirectory() {
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        config.logDirectory = url.path; savePreferences()
+        config.logDirectory = url.path
         if let bookmark = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) { preferences.set(bookmark, forKey: "log-directory-bookmark") }
     }
     func copyCatchUpPrompt() {

@@ -54,7 +54,6 @@ private struct CaptionWindowStatus: View {
     @ObservedObject var session: AppSession
 
     private var recordingStatus: String {
-        if session.configurationLoading && !session.running { return "正在读取配置" }
         switch session.status {
         case "转写中", "翻译中": return "记录中"
         default: return session.status
@@ -90,10 +89,13 @@ struct CaptionView: View {
                 .padding(.bottom, 3)
             if session.sessionStartedAt == nil {
                 VStack(alignment:.leading,spacing:10) {
-                    Text(session.configurationLoading ? "正在准备 LiveCaption" : "准备好开始记录").font(.title3.weight(.semibold))
+                    Text("准备好开始记录").font(.title3.weight(.semibold))
                     Text("\(session.recordingMode.title) · \(session.sourceSummary)").font(.callout).foregroundStyle(.secondary)
                     Text("字幕可收起为迷你条，会话文字会持续写入本机日志。").font(.caption).foregroundStyle(.secondary)
-                    if let problem = session.configurationProblem { Text(problem).font(.caption).foregroundStyle(.orange).lineLimit(2) }
+                    if let issue = session.setupIssue {
+                        Button { session.resolve(issue) } label: { Text(issue.message+" "+issue.actionTitle+" ›").lineLimit(2).multilineTextAlignment(.leading) }
+                            .buttonStyle(.plain).font(.caption).foregroundStyle(.orange)
+                    }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading).padding(18)
             } else {
                 CaptionTranscriptView(session:session).clipped()
@@ -146,7 +148,7 @@ struct CaptionView: View {
     }
     @ViewBuilder private var moreActions:some View {
         if session.config.pipeline == .translate {
-            Picker("字幕内容",selection:Binding(get:{session.config.subtitleLayout},set:{ session.config.subtitleLayout=$0;session.preferencesChanged() })) {
+            Picker("字幕内容",selection:Binding(get:{session.config.subtitleLayout},set:{ session.config.subtitleLayout=$0 })) {
                 Text("原文").tag(SubtitleLayout.source); Text("译文").tag(SubtitleLayout.translation); Text("双语").tag(SubtitleLayout.bilingual)
             }
         }

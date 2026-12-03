@@ -20,10 +20,10 @@ import LiveCaptionCore
     private var eligible:Set<URL>=[]
     private var automaticQueue:[URL]=[]
     private var loadingKey=false
-    private let defaults:UserDefaults
-    init(defaults:UserDefaults = .standard) {
-        self.defaults=defaults
-        settings=defaults.data(forKey:"ai-summary-settings").flatMap { try? JSONDecoder().decode(AISummarySettings.self,from:$0) } ?? AISummarySettings()
+    /// 设置变化交给会话统一写入设置文件
+    var onSettingsChange:(()->Void)?
+    init(settings:AISummarySettings) {
+        self.settings=settings
         token=store.permission.update(enabled:settings.enabled)
         loadKey()
         if settings.enabled { message="已开启。只处理新会话；历史记录需要手动补齐。" }
@@ -46,8 +46,10 @@ import LiveCaptionCore
     private func settingsChanged(from old:AISummarySettings) {
         cancelWork()
         if !settings.enabled { eligible.removeAll();automaticQueue.removeAll() }
-        if let data=try? JSONEncoder().encode(settings) { defaults.set(data,forKey:"ai-summary-settings") }
-        message=settings.enabled ? "已开启。重新开启不会补历史，请手动补齐摘要与索引。" : "已关闭。不调用模型、不更新索引；历史记录不会在重新开启时自动补齐。"
+        onSettingsChange?()
+        if old.enabled != settings.enabled {
+            message=settings.enabled ? "已开启。重新开启不会补历史，请手动补齐摘要与索引。" : "已关闭。不调用模型、不更新索引；历史记录不会在重新开启时自动补齐。"
+        }
         if old.baseURL != settings.baseURL || old.useLocalCPA != settings.useLocalCPA { loadKey() }
     }
     private func loadKey() {

@@ -16,7 +16,6 @@ import LiveCaptionCore
             session.config.systemAudioEnabled = true; session.config.microphoneEnabled = false
             session.config.systemNoiseSuppression = true; session.config.applicationBundleID = ""
             session.config.logDirectory = URL(fileURLWithPath:output).deletingLastPathComponent().appendingPathComponent("latency-logs").path
-            session.configurationReady = true
             try player.run(); try await Task.sleep(nanoseconds:800_000_000)
             session.testOnlySystemPID = player.processIdentifier
             await session.start(persistSettings:false)

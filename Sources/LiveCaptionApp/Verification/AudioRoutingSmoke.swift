@@ -9,7 +9,7 @@ import LiveCaptionCore
         session.verificationInProgress=true
         var config=Configuration();config.pipeline = .transcribe;config.transcribeProvider = .whisperKit
         config.captionReflow.enabled=false;config.systemAudioEnabled=false;config.microphoneEnabled=true
-        session.config=config;session.configurationReady=true;session.running=true
+        session.config=config;session.running=true
         var stages:[[String:Any]]=[],checks:[String:Bool]=[:]
         let url=URL(fileURLWithPath:output)
         let heartbeat=url.deletingLastPathComponent().appendingPathComponent("audio-route-heartbeat.json")

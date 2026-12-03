@@ -8,7 +8,7 @@ struct StatusIndicator: View {
         HStack(spacing:6) {
             if session.busy { ProgressView().controlSize(.small) }
             else { Circle().fill(session.errorMessage != nil ? Color.orange : (session.running ? Color.teal : Color.secondary)).frame(width:7,height:7).accessibilityHidden(true) }
-            Text(session.configurationLoading && !session.running ? "正在读取配置…" : session.status).lineLimit(1)
+            Text(session.status).lineLimit(1)
         }.font(.caption).accessibilityElement(children:.combine)
     }
 }
@@ -67,7 +67,7 @@ struct ModeSelector: View {
     var body: some View {
         Picker("记录模式",selection:Binding(get:{session.recordingMode},set:{ mode in Task { await session.selectMode(mode) } })) {
             ForEach(RecordingMode.allCases) { mode in Text(mode.title).tag(mode) }
-        }.pickerStyle(.segmented).disabled(session.busy || session.configurationLoading)
+        }.pickerStyle(.segmented).disabled(session.busy)
     }
 }
 struct LayoutSelector: View {
@@ -75,16 +75,18 @@ struct LayoutSelector: View {
     var body: some View {
         Picker("字幕内容",selection:$session.config.subtitleLayout) {
             Text("原文").tag(SubtitleLayout.source); Text("译文").tag(SubtitleLayout.translation); Text("双语").tag(SubtitleLayout.bilingual)
-        }.pickerStyle(.segmented).onChange(of:session.config.subtitleLayout) { _,_ in session.preferencesChanged() }
+        }.pickerStyle(.segmented)
     }
 }
 struct SessionNotice: View {
     @ObservedObject var session: AppSession
     var body: some View {
-        if let error = session.errorMessage ?? session.configurationProblem {
+        let issue = session.running ? nil : session.setupIssue
+        if let message = session.errorMessage ?? issue?.message {
             VStack(alignment:.leading,spacing:8) {
-                Label(error,systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange).textSelection(.enabled)
-                if !session.running { Button("检查配置与连接…") { session.showSettings(.records) }.controlSize(.small) }
+                Label(message,systemImage:"exclamationmark.triangle").font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                if let issue, session.errorMessage == nil { Button(issue.actionTitle) { session.resolve(issue) }.controlSize(.small) }
+                else if !session.running { Button("打开设置…") { session.showSettings() }.controlSize(.small) }
             }.frame(maxWidth:.infinity,alignment:.leading).padding(10).background(.orange.opacity(0.08),in:RoundedRectangle(cornerRadius:9))
         }
     }
