@@ -202,15 +202,15 @@ extension AppSession {
         }
         let fallback = configurationURL
         let bookmark = verificationInProgress ? nil : preferences.data(forKey:"configuration-bookmark")
-        let useKeychain = !verificationInProgress
+        let useVault = !verificationInProgress
         let result = await Task.detached(priority: .userInitiated) { () -> Result<(Configuration, Date, URL), Error> in
             do {
                 var stale = false
                 let url = bookmark.flatMap { try? URL(resolvingBookmarkData:$0,options:.withSecurityScope,relativeTo:nil,bookmarkDataIsStale:&stale) } ?? fallback
                 let scoped = url.startAccessingSecurityScopedResource(); defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 var config = try Configuration.load(from: url)
-                if useKeychain && config.provider == .bailian && config.bailianAPIKey.isEmpty { config.bailianAPIKey = KeyStorage.load(provider:.bailian) ?? "" }
-                if useKeychain && config.provider == .google && config.apiKey.isEmpty { config.apiKey = KeyStorage.load() ?? "" }
+                // 凭据只来自本机加密存储；桌面配置文件里残留的 Key 一律忽略
+                if useVault { config.bailianAPIKey = KeyStorage.load(provider:.bailian) ?? ""; config.apiKey = KeyStorage.load() ?? "" }
                 let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
                 return .success((config,date,url))
             } catch { return .failure(error) }
@@ -279,12 +279,12 @@ extension AppSession {
         let saved=await Task.detached { ()->Bool in
             KeyStorage.save(snapshot.activeAPIKey,provider:snapshot.provider)
         }.value
-        guard saved else { errorMessage="钥匙串未能保存凭据，请检查系统授权后重试。";return }
+        guard saved else { errorMessage="凭据未能保存到本机加密存储，请检查磁盘权限后重试。";return }
         do {
             fileDate=try await reflowSettingsWriter.saveConnection(snapshot,url:configurationURL)
             preferences.set(fileDate,forKey:"last-config-date")
-            savePreferences();feedback="服务凭据已保存到 macOS 钥匙串，其他选择已保存。"
-        } catch { errorMessage="凭据已存钥匙串，但配置文件未能保存："+error.localizedDescription }
+            savePreferences();feedback="服务凭据已加密保存在本机，其他选择已保存。"
+        } catch { errorMessage="凭据已加密保存，但配置文件未能保存："+error.localizedDescription }
     }
     func preferencesChanged() { savePreferences() }
     private func saveAppearance() {
@@ -579,7 +579,7 @@ extension AppSession {
     }
     func useLayoutLogger(_ log:SessionLog) { layoutLogger=log }
     /// This synchronous entry point is used by the actual UI switch. Disk and
-    /// Keychain work must never delay cancellation or revert the runtime state.
+    /// credential storage work must never delay cancellation or revert the runtime state.
     func setReflowEnabled(_ enabled:Bool,fileURL:URL?=nil) {
         var value=config.captionReflow;value.enabled=enabled
         do {

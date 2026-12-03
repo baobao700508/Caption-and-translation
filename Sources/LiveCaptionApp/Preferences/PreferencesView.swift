@@ -124,7 +124,7 @@ struct PreferencesView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     } else { SecureField("Google API Key",text:$session.config.apiKey) }
                     Button("保存服务凭据") { Task { await session.saveCloudCredentials() } }
-                    Text("凭据保存在 macOS 钥匙串，不写入字幕与安装日志。本地模型下载不需要这些密钥。")
+                    Text("凭据加密保存在本机，不写入配置文件、字幕与安装日志。本地模型下载不需要这些密钥。")
                         .font(.caption).foregroundStyle(.secondary)
                 }.disabled(session.running || session.busy)
             }

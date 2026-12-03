@@ -3,7 +3,6 @@
   "translateProvider": "bailian",
   "bailianRegion": "singapore",
   "bailianWorkspaceID": "YOUR_WORKSPACE_ID",
-  "bailianAPIKey": "YOUR_BAILIAN_KEY",
   "bailianTranslateModel": "qwen3.8-livetranslate-flash-realtime",
   "bailianTurnDetection": "server_vad",
   "bailianTransport": "websocket",
@@ -15,7 +14,6 @@
     "recoveryWindowSeconds": 20,
     "maximumBufferedSeconds": 120
   },
-  "apiKey": "YOUR_GOOGLE_KEY_FOR_TRANSCRIBE",
   "transcribeProvider": "google",
   "localWhisper": {
     "model": "openai_whisper-large-v3-v20240930_turbo",

@@ -19,6 +19,7 @@ func XCTAssertLessThan<T: Comparable>(_ lhs: T, _ rhs: T, file: StaticString = #
         }
         let checks = PipelineChecks()
         let cases: [(String, () async throws -> Void)] = [
+            ("服务凭据加密落盘、换机无法解密、可删除", { try checks.testCredentialVaultEncryptsAndIsolates() }),
             ("CPA只读本机client配置、不读钥匙串，拒绝发往远程地址", { try checks.testCPAUsesOnlyLocalClientConfiguration() }),
             ("AI关闭与重开不自动补，手动同时补正文和索引", { try await checks.testAIRecordDisabledReenableAndManualBackfill() }),
             ("AI失败重试去重，缺失与损坏索引只修复不重复调用", { try await checks.testAIRecordFailureRetryAndIndexOnlyRepair() }),

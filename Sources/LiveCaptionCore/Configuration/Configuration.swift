@@ -76,7 +76,7 @@ public struct Configuration: Codable, Sendable {
             throw CaptionError.message("Google 当前翻译线路会生成译音，不支持仅文字；为避免生成后丢弃译音，请将 translateProvider 设为 bailian 使用书面同译，或选择同声传译。")
         }
         if requireKey && provider != .whisperKit && (activeAPIKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || activeAPIKey.contains("YOUR_")) {
-            throw CaptionError.message(provider == .bailian ? "请填写桌面配置的 bailianAPIKey（对应地区的百炼 API Key）" : "请填写桌面配置的 apiKey（Google）")
+            throw CaptionError.message(provider == .bailian ? "请在设置的“云服务连接”里填写对应地区的百炼 API Key 并保存" : "请在设置的“云服务连接”里填写 Google API Key 并保存")
         }
         if translateProvider == .whisperKit { throw CaptionError.message("本地 Whisper 仅用于原文转写，请从原文转写的识别方式中选择") }
         if provider == .whisperKit { try localWhisper.validate() }

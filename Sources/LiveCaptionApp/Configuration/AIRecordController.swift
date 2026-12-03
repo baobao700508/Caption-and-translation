@@ -72,7 +72,7 @@ import LiveCaptionCore
             guard !Task.isCancelled else { return }
             let saved=await Task.detached { KeyStorage.save(key,service:service) }.value
             guard !Task.isCancelled,let self else { return }
-            if !saved { self.message="API Key 未能保存到钥匙串，请检查系统授权后重新填写。" }
+            if !saved { self.message="API Key 未能保存到本机加密存储，请检查磁盘权限后重新填写。" }
         }
     }
     func started(directory:URL,root:URL) {

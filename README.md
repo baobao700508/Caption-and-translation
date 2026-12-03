@@ -20,7 +20,7 @@ macOS 原生实时字幕、原文转写与同声传译工具。以电脑播放�
 2. 没有配置时，在设置中点“创建本机配置”；已有配置可点“选择已有配置”。新建配置默认选择无需密钥的 Whisper 本地原文转写，不覆盖已有文件。
 3. 在设置 → **本地模型**，按需点“下载并准备”：Whisper 用于本地原文转写，SaT 用于字幕段落整理。只使用云端服务且关闭整理时，两者均无需下载。
 4. 等待显示实际运行验证通过。下载、依赖安装、文件校验和模型验证分阶段显示；下载模型文件时显示进度。可取消、重试及打开安装日志。SaT 首次准备会一起下载独立 Python 和所需依赖，不修改系统 Python；Whisper 不需要 Python。
-5. 在“模式与音源”选择记录方式。翻译或 Google 在线转写需要填写对应地区的服务凭据并点击“保存服务凭据”；密钥保存在 macOS 钥匙串。原文转写选择 Whisper 时不需要云端密钥。
+5. 在“模式与音源”选择记录方式。翻译或 Google 在线转写需要填写对应地区的服务凭据并点击“保存服务凭据”；密钥加密保存在本机 `~/Library/Application Support/LiveCaption/credentials.sealed`，不写入配置文件，也不使用 macOS 钥匙串。原文转写选择 Whisper 时不需要云端密钥。
 6. 选择音源后开始记录。按 macOS 提示授权系统音频录制；加入麦克风时另需麦克风权限。需要整理时，在“字幕与外观”开启“后台整理字幕”。下载完成本身不会自动开启整理或录音。
 
 下载需要访问 GitHub、PyPI 与 Hugging Face。网络错误不会被标记成安装成功；重试会复用已经校验的模型文件。未完成的 SaT 模型不能成为可用模型；Whisper 需要下载、分词器准备及本机识别验证完成，才允许连接本地识别器。旧版 Whisper 缓存可通过下载按钮复用并补齐验证，无需手工删除或重新下载完整模型。
@@ -37,7 +37,7 @@ App 本体不携带 SaT 或 Whisper 模型。下载文件统一位于 `~/Library
 
 ```text
 LiveCaption/
-├── Configuration.json       # 首次创建的配置；凭据保存在钥匙串
+├── Configuration.json       # 首次创建的配置；不含任何凭据
 ├── SaT/
 │   ├── python-…-sat-v1-arm64/ # 独立 Python 与固定版本的 SaT 依赖
 │   ├── models/<模型名>/      # 校验后的 ONNX 模型与完成记录
@@ -93,7 +93,6 @@ bash scripts/build.sh --archive-legacy
   "translateProvider": "bailian",
   "bailianRegion": "singapore",
   "bailianWorkspaceID": "YOUR_WORKSPACE_ID",
-  "bailianAPIKey": "YOUR_BAILIAN_KEY",
   "bailianTranslateModel": "qwen3.8-livetranslate-flash-realtime",
   "bailianTurnDetection": "server_vad",
   "bailianTransport": "websocket",
@@ -107,14 +106,15 @@ bash scripts/build.sh --archive-legacy
 ```
 
 - `bailianRegion` 支持 `singapore` 和 `beijing`。API Key、工作空间及地区需要匹配；`bailianWorkspaceID` 是工作空间 ID，不是显示名称。
-- Google 原文转写使用独立的 `apiKey`，模型由 `transcribeModel` 指定。切到本机识别时设置 `transcribeProvider: "whisperKit"`，不需要云端转写密钥。
+- API Key 不写在配置文件里，在设置的“云服务连接”中填写并点击“保存服务凭据”。
+- Google 原文转写使用独立的 Google API Key，模型由 `transcribeModel` 指定。切到本机识别时设置 `transcribeProvider: "whisperKit"`，不需要云端转写密钥。
 - `translationMode: "subtitles"` 表示书面同译，`"speech"` 表示带译音同传。书面同译只请求文字，不生成付费译音后再丢弃。
 - 同传请求默认音色 `Tina`，显式关闭声音克隆；服务回显必须确认检测方式、输出模态和音色设置，否则停止发送。
 - `bailianTurnDetection: "auto"` 在两种翻译模式中均解析为 `server_vad`。显式指定 `speaker_detection` 的兼容路径仍保留，不能将声音变化视作服务端切换检测器的证据。
 - `bailianTransport` 支持 PCM16 WebSocket 和原生 Opus WebRTC。旧配置未提供该字段时保留 WebRTC；选择传输方式不改变文字／语音输出模态。
 - Google 语音翻译的兼容线路可通过 `translateProvider: "google"` 选择；其纯文字翻译配置会在连接前被拒绝。
 
-普通配置文件修改后可使用“重读配置”，或在下一次开始记录时加载。凭据分别保存在配置文件和对应 Keychain 项中，不写入会话日志或 UserDefaults。模型、设备和设置不能替代 macOS 的实际采集授权。
+普通配置文件修改后可使用“重读配置”，或在下一次开始记录时加载。凭据只保存在本机加密凭据文件中（AES-GCM，密钥由本机硬件 UUID 派生，文件拷到别的 Mac 无法解密），配置文件中的 Key 字段会被忽略，也不写入会话日志或 UserDefaults。模型、设备和设置不能替代 macOS 的实际采集授权。
 
 ## 字幕与 SaT 整理
 
@@ -144,7 +144,7 @@ bash scripts/build.sh --archive-legacy
 
 ## AI 友好记录
 
-“记录与连接 → AI 友好设置”可配置独立的 AI Provider、Chat Completions 兼容 API 地址、API Key 和摘要模型。配置自动保存，CPA 本机模式直接读取现有 `~/.cli-proxy-api/merged-config.yaml`（或 `config.yaml`）的 `api-keys`，不读写钥匙串；手动填写的 Key 按 API 地址分别存入 macOS 钥匙串，与转写／翻译凭据独立；模型建议选择服务商提供的轻量快速型号。“测试连接”只发送一段示例文字。
+“记录与连接 → AI 友好设置”可配置独立的 AI Provider、Chat Completions 兼容 API 地址、API Key 和摘要模型。配置自动保存，CPA 本机模式直接读取现有 `~/.cli-proxy-api/merged-config.yaml`（或 `config.yaml`）的 `api-keys`，不单独保存 Key；手动填写的 Key 按 API 地址分别加密保存在本机，与转写／翻译凭据独立；模型建议选择服务商提供的轻量快速型号。“测试连接”只发送一段示例文字。
 
 开启后，新开始的会话会在索引中标为待生成，结束后在后台生成标题和两三句话的摘要，同时更新会话 Markdown 与日志根目录 `index.md`。只发送转写文字，不发送录音；长记录分段概括后合并，不阻塞收音或翻译。AI 摘要是派生内容，不能替代正文。
 
@@ -201,7 +201,7 @@ Sources/
 ├── LiveCaptionApp/
 │   ├── LiveCaptionApp.swift   # 应用入口与菜单
 │   ├── Session/              # 会话状态、运行协调及回听
-│   ├── Configuration/        # Keychain 与设置写入
+│   ├── Configuration/        # 本机加密凭据与设置写入
 │   ├── Audio/                # 设备、系统采集、前处理与播放
 │   ├── Presentation/         # 浮窗、迷你条、滚动与共享控件
 │   ├── Preferences/          # 完整设置及 SaT 控件

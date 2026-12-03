@@ -154,8 +154,8 @@ import LiveCaptionCore
             _ = try await CaptionReflowSettingsWriter().saveConnection(connection,url:connectionFile)
             let document=try JSONSerialization.jsonObject(with:Data(contentsOf:connectionFile)) as? [String:Any]
             results["connection_save_preserves_other_settings"] = document?["extensionField"] as? String == "preserved" && (document?["captionReflow"] as? [String:Any])?["enabled"] as? Bool == false
-            results["connection_save_updates_only_selected_credential"] = document?["apiKey"] as? String == "old-placeholder" && document?["bailianAPIKey"] as? String == "" && document?["bailianRegion"] as? String == "beijing"
-        } catch { results["connection_save_preserves_other_settings"]=false;results["connection_save_updates_only_selected_credential"]=false }
+            results["connection_save_removes_credentials_from_file"] = document?["apiKey"] == nil && document?["bailianAPIKey"] == nil && document?["bailianRegion"] as? String == "beijing"
+        } catch { results["connection_save_preserves_other_settings"]=false;results["connection_save_removes_credentials_from_file"]=false }
         newcomer.preferencesWindow?.close()
         session.preferencesWindow?.close()
         let report:[String:Any] = ["scope":"实际AppKit窗口控制器与界面状态检查；不启动采集或调用云模型，不代替截图与点击验收","tested_at":SessionLog.timestamp(),"menu_bar_diagnostics":session.menuBar?.diagnostics as Any? ?? [:],"checks":results,"success":results.values.allSatisfy{$0}]
