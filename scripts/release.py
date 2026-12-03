@@ -9,10 +9,12 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
+INSTALLED = Path("/Applications/LiveCaption.app")
 
 
 def digest(path):
@@ -45,6 +47,33 @@ def running_apps():
     result = subprocess.check_output(["ps", "-axo", "pid=,command="], text=True)
     return [line.strip() for line in result.splitlines()
             if line.strip().endswith("/Contents/MacOS/LiveCaption")]
+
+
+def install_applications(canonical, archive, evidence, stamp):
+    """顺带更新「应用程序」中已安装的副本；失败或需要等待都不影响发布结果。"""
+    if not INSTALLED.exists():
+        return f"{INSTALLED} 不存在，未安装；需要时从 GitHub Release 安装。"
+    # 复制一份独立暂存，后台等待期间再次发布也不会改到这次要安装的文件
+    staged = ROOT / "Releases" / f".install-{stamp}" / "LiveCaption.app"
+    log = evidence / "install.log"
+    try:
+        staged.parent.mkdir()
+        run(["ditto", str(canonical), str(staged)])
+    except Exception as error:
+        shutil.rmtree(staged.parent, ignore_errors=True)
+        return f"未能准备「应用程序」更新（{error}），发布不受影响。"
+    command = [sys.executable, str(ROOT / "scripts/install-applications.py"), str(staged), str(INSTALLED), str(archive)]
+    try:
+        # 先立即尝试；正在运行时安装脚本不等待，直接返回 3
+        run(command + ["--now"], log)
+        return log.read_text().strip()
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 3:
+            return f"未能更新 {INSTALLED}，发布不受影响；查看 {log}"
+    with log.open("a") as stream:
+        subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=stream,
+                         stderr=subprocess.STDOUT, start_new_session=True)
+    return f"{INSTALLED} 正在运行，退出后由后台自动替换；日志：{log}"
 
 
 def main():
@@ -136,6 +165,7 @@ def main():
             pending_manifest = releases / ".current.json.tmp"
             pending_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
             pending_manifest.replace(previous)
+            installation = install_applications(canonical, archive, evidence, stamp)
             if args.activate:
                 run(["open", str(canonical)])
                 for _ in range(40):
@@ -144,7 +174,7 @@ def main():
                     time.sleep(.25)
                 else:
                     raise SystemExit("发布完成，但尚未确认新进程启动。")
-            print(f"已发布 {version}（build {build}）：{canonical}\n发布记录：{previous}", flush=True)
+            print(f"已发布 {version}（build {build}）：{canonical}\n发布记录：{previous}\n{installation}", flush=True)
 
 
 if __name__ == "__main__":

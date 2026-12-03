@@ -81,7 +81,7 @@ swift run --scratch-path .build-selected-toolchain LiveCaptionModelSetup whisper
 bash scripts/build.sh --archive-legacy
 ```
 
-正式构建检查、签名检查和原生界面检查通过后，生成 `dist/LiveCaption.app`；构建不会替换“应用程序”中的已安装版本或创建桌面链接。已有发布记录时须递增 `Resources/Info.plist` 中的整数 build；日常开发使用 `develop.sh` 的隔离输出。正式发布脚本使用 Python 3.12 以上；通过 `develop.sh` 准备的独立解释器也可用于执行发布脚本。GitHub 更新包与签名更新源的生成见 [版本管理与发布](Documentation/版本管理与发布.md)。
+正式构建检查、签名检查和原生界面检查通过后，生成 `dist/LiveCaption.app`，并顺带更新“应用程序”中已安装的版本（应用正在运行时，退出后由后台自动替换，不阻塞发布；尚未安装时只提示）；不创建桌面链接。已有发布记录时须递增 `Resources/Info.plist` 中的整数 build；日常开发使用 `develop.sh` 的隔离输出。正式发布脚本使用 Python 3.12 以上；通过 `develop.sh` 准备的独立解释器也可用于执行发布脚本。GitHub 更新包与签名更新源的生成见 [版本管理与发布](Documentation/版本管理与发布.md)。
 
 ## 配置与凭据
 
