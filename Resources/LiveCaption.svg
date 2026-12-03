@@ -1,38 +1,45 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
   <title>LiveCaption</title>
-  <desc>A mint sound wave flowing into two subtitle lines on a midnight blue speech window.</desc>
+  <desc>One speech bubble split diagonally into two languages: a mint half with the letter A and a midnight half with the character 文.</desc>
   <defs>
-    <linearGradient id="tile" x1="168" y1="80" x2="880" y2="960" gradientUnits="userSpaceOnUse">
+    <linearGradient id="tile" x1="200" y1="100" x2="824" y2="924" gradientUnits="userSpaceOnUse">
       <stop stop-color="#203E50"/>
       <stop offset=".55" stop-color="#102B3B"/>
       <stop offset="1" stop-color="#0A1929"/>
     </linearGradient>
-    <linearGradient id="rim" x1="220" y1="208" x2="824" y2="784" gradientUnits="userSpaceOnUse">
+    <linearGradient id="mint" x1="220" y1="220" x2="804" y2="804" gradientUnits="userSpaceOnUse">
       <stop stop-color="#B0FFE4"/>
       <stop offset="1" stop-color="#37CDBE"/>
     </linearGradient>
-    <linearGradient id="glass" x1="244" y1="264" x2="744" y2="748" gradientUnits="userSpaceOnUse">
+    <linearGradient id="glass" x1="260" y1="240" x2="760" y2="760" gradientUnits="userSpaceOnUse">
       <stop stop-color="#315B66"/>
       <stop offset="1" stop-color="#173F4B"/>
     </linearGradient>
-    <linearGradient id="edge" x1="220" y1="60" x2="780" y2="964" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#FFFFFF" stop-opacity=".18"/>
+    <linearGradient id="edge" x1="260" y1="100" x2="760" y2="924" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity=".20"/>
       <stop offset="1" stop-color="#FFFFFF" stop-opacity=".03"/>
     </linearGradient>
+    <clipPath id="bubble">
+      <path d="M332 232H692A120 120 0 0 1 812 352V572A120 120 0 0 1 692 692H492L320.4 806L383.8 692H332A120 120 0 0 1 212 572V352A120 120 0 0 1 332 232Z"/>
+    </clipPath>
+    <clipPath id="source-half">
+      <path d="M0 0H769L199 1024H0Z"/>
+    </clipPath>
   </defs>
-  <rect x="64" y="64" width="896" height="896" rx="204" fill="url(#tile)"/>
-  <rect x="66" y="66" width="892" height="892" rx="202" stroke="url(#edge)" stroke-width="4"/>
-  <path d="M298 228H746C786 228 818 260 818 300V642C818 682 786 714 746 714H678" stroke="#6BD5C7" stroke-opacity=".2" stroke-width="22" stroke-linecap="round"/>
-  <path d="M268 272H712C752 272 784 304 784 344V644C784 684 752 716 712 716H438L312 804V716H268C228 716 196 684 196 644V344C196 304 228 272 268 272Z" fill="#071B28" fill-opacity=".38" transform="translate(0 18)"/>
-  <path d="M268 272H712C752 272 784 304 784 344V644C784 684 752 716 712 716H438L312 804V716H268C228 716 196 684 196 644V344C196 304 228 272 268 272Z" fill="url(#glass)" stroke="url(#rim)" stroke-width="24" stroke-linejoin="round"/>
-  <g stroke="url(#rim)" stroke-width="28" stroke-linecap="round">
-    <path d="M326 408V444"/>
-    <path d="M386 378V474"/>
-    <path d="M446 352V500"/>
-    <path d="M506 390V462"/>
-    <path d="M566 410V442"/>
+  <!-- 底板：按 macOS 图标网格 824 像素圆角方形，下方两层浅影 -->
+  <rect x="100" y="104" width="824" height="824" rx="185" fill="#000000" fill-opacity=".10"/>
+  <rect x="100" y="110" width="824" height="824" rx="185" fill="#000000" fill-opacity=".07"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <rect x="102" y="102" width="820" height="820" rx="183" stroke="url(#edge)" stroke-width="4"/>
+  <!-- 气泡：斜线把一个气泡分成原文（薄荷绿）与译文（深色）两半 -->
+  <path d="M332 232H692A120 120 0 0 1 812 352V572A120 120 0 0 1 692 692H492L320.4 806L383.8 692H332A120 120 0 0 1 212 572V352A120 120 0 0 1 332 232Z" fill="#071B28" fill-opacity=".38" transform="translate(0 18)"/>
+  <path d="M332 232H692A120 120 0 0 1 812 352V572A120 120 0 0 1 692 692H492L320.4 806L383.8 692H332A120 120 0 0 1 212 572V352A120 120 0 0 1 332 232Z" fill="url(#glass)"/>
+  <g clip-path="url(#bubble)">
+    <rect width="1024" height="1024" fill="url(#mint)" clip-path="url(#source-half)"/>
+    <path d="M769 0L199 1024" stroke="#0E2636" stroke-width="16"/>
   </g>
-  <circle cx="680" cy="358" r="14" fill="#B8FFE8"/>
-  <path d="M320 568H660" stroke="#F1FFF9" stroke-width="30" stroke-linecap="round"/>
-  <path d="M320 628H530" stroke="#B8DFDB" stroke-width="26" stroke-linecap="round"/>
+  <path d="M332 232H692A120 120 0 0 1 812 352V572A120 120 0 0 1 692 692H492L320.4 806L383.8 692H332A120 120 0 0 1 212 572V352A120 120 0 0 1 332 232Z" stroke="url(#mint)" stroke-width="20" stroke-linejoin="round"/>
+  <!-- 字形：A 与 文 -->
+  <path d="M362 338L292 520M362 338L432 520M316 460H408" stroke="#0B2232" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M655 390V414M572 446H738M610 446Q636 530 732 592M702 446Q676 530 580 592" stroke="#F1FFF9" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

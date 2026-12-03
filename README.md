@@ -251,7 +251,7 @@ LIVECAPTION_APP_PATH="$PWD/TestResults/dev/LiveCaption.app" bash scripts/build.s
 
 工具链默认使用 `xcode-select -p`；可通过 `LIVECAPTION_DEVELOPER_DIR` 指定工具链目录，通过 `LIVECAPTION_BUILD_PATH` 指定独立构建缓存。
 
-应用图标源文件为 `Resources/LiveCaption.svg`。构建时使用 macOS 原生工具自动生成 16～1024 像素的 `.icns`，不需要额外图像库；菜单栏仍使用适应系统外观的单色状态图标。
+应用图标源文件为 `Resources/LiveCaption.svg`：一个被斜线分成两半的对话气泡，薄荷绿半边写 A 代表原文，深色半边写「文」代表译文。构建时使用 macOS 原生工具自动生成 16～1024 像素的 `.icns`，不需要额外图像库。菜单栏、控制面板、设置侧栏与迷你条使用同一气泡的简化标志，由 `Sources/LiveCaptionApp/Presentation/BrandMark.swift` 矢量绘制；菜单栏为适应系统外观的单色图标，空闲时左半实心、右半描边，采集中两半都实心。
 
 退出正式应用后，检查原生窗口与状态：
 

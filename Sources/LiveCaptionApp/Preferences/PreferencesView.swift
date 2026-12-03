@@ -71,7 +71,7 @@ struct PreferencesView:View {
     // MARK: 侧栏
     private var sidebar:some View {
         VStack(alignment:.leading,spacing:4) {
-            Label("LiveCaption",systemImage:"captions.bubble.fill").font(.headline).padding(.horizontal,10).padding(.bottom,8)
+            Label { Text("LiveCaption") } icon: { BrandMarkView() }.font(.headline).padding(.horizontal,10).padding(.bottom,8)
             searchField.padding(.bottom,8)
             if query.isEmpty { navigation } else { searchResults }
             Spacer(minLength:8)

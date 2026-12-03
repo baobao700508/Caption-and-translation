@@ -27,7 +27,7 @@ import Combine
     }
     private func updateIcon() {
         guard let session else { return }
-        item.button?.image = NSImage(systemSymbolName:session.running ? "waveform.circle.fill" : "captions.bubble",accessibilityDescription:"LiveCaption")
+        item.button?.image = BrandMark.menuBarImage(running:session.running)
         item.button?.image?.isTemplate = true
         item.button?.toolTip = "LiveCaption · \(session.status) · 点击打开控制面板，右键打开快捷菜单"
     }

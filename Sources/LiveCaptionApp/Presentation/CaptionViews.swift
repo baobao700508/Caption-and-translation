@@ -8,7 +8,7 @@ struct QuickControlsView: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
-                Label("LiveCaption",systemImage:"captions.bubble.fill").font(.headline)
+                Label { Text("LiveCaption") } icon: { BrandMarkView() }.font(.headline)
                 Spacer(); Button { session.showSettings() } label: { Image(systemName:"gearshape") }.help("打开设置（⌘,）").accessibilityLabel("打开设置")
             }
             HStack { StatusIndicator(session:session); Spacer(); if session.sessionStartedAt != nil { SessionDuration(session:session) } }
@@ -186,7 +186,7 @@ struct MiniCaptionView: View {
     @ObservedObject var session: AppSession
     var body: some View {
         HStack(spacing:12) {
-            Image(systemName:"captions.bubble.fill").foregroundStyle(.teal).help("拖动空白处移动控制条")
+            BrandMarkView(size:18).help("拖动空白处移动控制条")
             VStack(alignment:.leading,spacing:2) {
                 StatusIndicator(session:session)
                 Text(session.recordingMode.title + (session.running ? " · 后台记录中" : " · 未采集声音")).font(.caption2).foregroundStyle(.secondary)
